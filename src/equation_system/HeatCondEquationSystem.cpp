@@ -12,6 +12,7 @@
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
 #include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
+#include "fused/AssembleHeatCondTimeDiffElemAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
 #include "gradient/ComputeNodalGradScalarScsElemAlg.h"
@@ -47,19 +48,34 @@ HeatCondEquationSystem::HeatCondEquationSystem(
   }
   terms_ = it->second;
 
+  // The fused lumped_time_diffusion counts as both a time and a diffusion term.
   int numTimeTerms = 0;
+  int numDiffusionTerms = 0;
   for (const std::string& term : terms_) {
     if (term == "time" || term == "lumped_time") {
       ++numTimeTerms;
     }
-    else if (term != "diffusion") {
+    else if (term == "diffusion") {
+      ++numDiffusionTerms;
+    }
+    else if (term == "lumped_time_diffusion") {
+      ++numTimeTerms;
+      ++numDiffusionTerms;
+    }
+    else {
       throw std::runtime_error(
         "HeatConduction " + name() + ": unknown temperature term " + term);
     }
   }
   if (numTimeTerms > 1) {
     throw std::runtime_error(
-      "HeatConduction " + name() + ": one of time and lumped_time only");
+      "HeatConduction " + name()
+      + ": one of time, lumped_time and lumped_time_diffusion only");
+  }
+  if (numDiffusionTerms > 1) {
+    throw std::runtime_error(
+      "HeatConduction " + name()
+      + ": one of diffusion and lumped_time_diffusion only");
   }
 }
 
@@ -133,6 +149,11 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       driver_->add_algorithm<AssembleHeatCondTimeScvElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *specificHeat_,
         *temperature_, realm_.time_step(), term == "lumped_time");
+    }
+    else if (term == "lumped_time_diffusion") {
+      driver_->add_algorithm<AssembleHeatCondTimeDiffElemAlg>(
+        INTERIOR, part, realm_.coordinates(), *density_, *specificHeat_,
+        *conductivity_, *temperature_, realm_.time_step(), true);
     }
   }
 

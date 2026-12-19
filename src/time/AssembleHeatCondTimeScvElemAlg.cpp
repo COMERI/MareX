@@ -8,6 +8,7 @@
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/HeatCondTimeIp.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -143,30 +144,9 @@ void assemble_element_time(
       double rhs[nodesPerElement] = {};
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
-
-        // Node that owns this SCV.
-        const int nn = Element::ip_node(ip);
-
-        // Consistent mass: interpolate to the ip.
-        double rhoIp = 0.0;
-        double cpIp = 0.0;
-        double tNp1Ip = 0.0;
-        double tNIp = 0.0;
-        for (int ic = 0; ic < nodesPerElement; ++ic) {
-          const double r = shapeFcn(ip, ic);
-          rhoIp += r * nodalDensity[ic];
-          cpIp += r * nodalSpecificHeat[ic];
-          tNp1Ip += r * nodalTemperatureNp1[ic];
-          tNIp += r * nodalTemperatureN[ic];
-        }
-
-        const double massFac = rhoIp * cpIp * scvVolume(ip) / dt;
-
-        for (int ic = 0; ic < nodesPerElement; ++ic) {
-          lhs[nn * nodesPerElement + ic] += massFac * shapeFcn(ip, ic);
-        }
-
-        rhs[nn] -= massFac * (tNp1Ip - tNIp);
+        heat_cond_time_ip<Element>(
+          ip, shapeFcn, scvVolume(ip), nodalDensity, nodalSpecificHeat,
+          nodalTemperatureNp1, nodalTemperatureN, dt, lhs, rhs);
       }
 
       // Add the element contribution into the linear system.

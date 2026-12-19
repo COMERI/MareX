@@ -81,6 +81,7 @@ set(APP_SOURCES
     src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
+    src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
 )
 
 add_executable(mare

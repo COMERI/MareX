@@ -9,7 +9,7 @@ When disseminating technical work that includes MareX simulations, please refere
 	
 ### MareX Documentation
 
-The MareX documentation design files are found under the design_documents directory.
+The MareX documentation design files are found under the design_documents directory. The working theory and design document is [MareXDesign.tex](design_documents/MareXDesign.tex); build it with `pdflatex`.
 
 ### Building MareX
 
