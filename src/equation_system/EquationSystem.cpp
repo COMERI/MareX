@@ -121,6 +121,8 @@ EquationSystem::solve_and_update()
     linsys_->copy_tpetra_to_stk(x, *increment_);
     stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
       1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
+
+    post_update();
   }
 }
 
@@ -135,7 +137,8 @@ EquationSystem::dump_timers(std::ostream& log) const
     {"assemble", timeAssemble_},
     {"  execute", driver_->time_execute()},
     {"  load_complete", driver_->time_load_complete()},
-    {"solve", timeSolve_}};
+    {"solve", timeSolve_},
+    {"misc", timeMisc_}};
 
   log << "  " << name() << " (s)           min          avg          max"
       << std::endl;

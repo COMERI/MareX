@@ -53,6 +53,13 @@ main(int argc, char** argv)
       }
     }
 
+    // No -o: the input name with its extension replaced by .log.
+    if (logFile.empty() && !inputFile.empty()) {
+      const std::size_t dot = inputFile.find_last_of('.');
+      logFile =
+        (dot == std::string::npos ? inputFile : inputFile.substr(0, dot)) + ".log";
+    }
+
     if (inputFile.empty()) {
       if (myRank == 0) {
         usage(std::cerr);

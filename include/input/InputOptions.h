@@ -53,7 +53,7 @@ struct MaterialPropertyOptions
 struct WallBoundaryConditionOptions
 {
   std::string name;
-  std::string type;            // temperature or convection, from the user data
+  std::string type;            // adiabatic, temperature or convection, from the user data
   std::vector<std::string> targetNames;
   std::map<std::string, double> userData;
 };

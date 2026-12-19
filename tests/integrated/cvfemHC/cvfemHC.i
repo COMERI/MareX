@@ -71,6 +71,9 @@ realms:
         heat_transfer_coefficient: 5.0
         reference_temperature: 300.0
 
+    - wall_boundary_condition: adiabatic
+      target_name: [surface_3, surface_4, surface_5, surface_6]
+
     output:
       output_data_base_name: cvfemHC.e
       output_frequency: 5
@@ -80,6 +83,7 @@ realms:
        - density
        - specific_heat
        - thermal_conductivity
+       - dtdx
 
 Time_Integrators:
   - StandardTimeIntegrator:

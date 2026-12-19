@@ -12,10 +12,15 @@
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
 #include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
-#include "element/TopologyTraits.h"
+#include "gradient/ComputeNodalGradScalarDriver.h"
+#include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
+#include "gradient/ComputeNodalGradScalarScsElemAlg.h"
 #include "simulation/Realm.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 
+#include <Kokkos_Core.hpp>
+
+#include <stk_io/IossBridge.hpp>
 #include <stk_mesh/base/NgpFieldBLAS.hpp>
 #include <stk_mesh/base/Selector.hpp>
 
@@ -24,7 +29,7 @@
 namespace mare{
 namespace{
 
-// Penalty factor of the weak wall temperature, as in Mare-Nalu.
+// Penalty factor of the weak wall temperature.
 constexpr double penaltyFactor = 2.0;
 
 } // namespace
@@ -73,8 +78,13 @@ HeatCondEquationSystem::register_nodal_fields(const stk::mesh::PartVector& parts
   density_ = &meta.declare_field<double>(stk::topology::NODE_RANK, "density");
   specificHeat_ =
     &meta.declare_field<double>(stk::topology::NODE_RANK, "specific_heat");
+  dtdx_ = &meta.declare_field<double>(stk::topology::NODE_RANK, "dtdx");
+  stk::io::set_field_output_type(*dtdx_, meta.spatial_dimension() == 3
+                                           ? stk::io::FieldOutputType::VECTOR_3D
+                                           : stk::io::FieldOutputType::VECTOR_2D);
 
   for (stk::mesh::Part* part : parts) {
+    stk::mesh::put_field_on_mesh(*dtdx_, *part, meta.spatial_dimension(), nullptr);
     stk::mesh::put_field_on_mesh(*temperature_, *part, nullptr);
     stk::mesh::put_field_on_mesh(*tTmp_, *part, nullptr);
     stk::mesh::put_field_on_mesh(*conductivity_, *part, nullptr);
@@ -93,12 +103,10 @@ HeatCondEquationSystem::register_wall_bc_fields(
   stk::mesh::MetaData& meta = realm_.meta();
 
   if (bc.type == "temperature") {
-    // Weak implementation (penalty-based); One value per face integration point.
-    wallTemperature_ =
-      &meta.declare_field<double>(meta.side_rank(), "wall_temperature");
-    stk::mesh::put_field_on_mesh(
-      *wallTemperature_, part, num_face_integration_points(part.topology()),
-      nullptr);
+    // Weak implementation (penalty-based); nodal specified temperature.
+    temperatureBc_ =
+      &meta.declare_field<double>(stk::topology::NODE_RANK, "temperature_bc");
+    stk::mesh::put_field_on_mesh(*temperatureBc_, part, nullptr);
   }
   else if (bc.type == "convection") {
     // h*(T-Tref) contribution
@@ -127,6 +135,15 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
         *temperature_, realm_.time_step(), term == "lumped_time");
     }
   }
+
+  // Projected nodal gradient; interior SCS contribution.
+  if (!gradDriver_) {
+    gradDriver_ =
+      std::make_unique<ComputeNodalGradScalarDriver>(realm_.bulk(), *dtdx_);
+  }
+  gradDriver_->add_algorithm<ComputeNodalGradScalarScsElemAlg>(
+    INTERIOR, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+    *temperature_, *dtdx_);
 }
 
 void
@@ -135,34 +152,67 @@ HeatCondEquationSystem::register_wall_bc(
   const WallBoundaryConditionOptions& bc)
 {
   if (bc.type == "temperature") {
-    // Weak implementation (penalty-based); wall temperature set on the device.
+    // Weak implementation (penalty-based); specified temperature set on the device.
     stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-      bc.userData.at("temperature"), *wallTemperature_, stk::mesh::Selector(*part));
+      bc.userData.at("temperature"), *temperatureBc_, stk::mesh::Selector(*part));
 
     driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
-      WALL, part, realm_.coordinates(), *temperature_, *wallTemperature_,
+      WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
       *conductivity_, penaltyFactor);
-  }
-  else if (bc.type == "convection") {
-    // h*(T-Tref) contribution; h and Tref set on the device.
-    stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-      bc.userData.at("heat_transfer_coefficient"), *heatTransferCoeff_,
-      stk::mesh::Selector(*part));
-    stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-      bc.userData.at("reference_temperature"), *referenceTemperature_,
-      stk::mesh::Selector(*part));
 
-    driver_->add_algorithm<AssembleConvectionScsWallAlg>(
-      WALL, part, realm_.coordinates(), *temperature_, *heatTransferCoeff_,
-      *referenceTemperature_);
+    // Gradient closure with the specified temperature.
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+      WALL, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *temperatureBc_, *dtdx_);
+  }
+  else {
+    if (bc.type == "convection") {
+      // h*(T-Tref) contribution; h and Tref set on the device.
+      stk::mesh::field_fill<stk::ngp::DeviceSpace>(
+        bc.userData.at("heat_transfer_coefficient"), *heatTransferCoeff_,
+        stk::mesh::Selector(*part));
+      stk::mesh::field_fill<stk::ngp::DeviceSpace>(
+        bc.userData.at("reference_temperature"), *referenceTemperature_,
+        stk::mesh::Selector(*part));
+
+      driver_->add_algorithm<AssembleConvectionScsWallAlg>(
+        WALL_HF, part, realm_.coordinates(), *temperature_, *heatTransferCoeff_,
+        *referenceTemperature_);
+    }
+    // adiabatic: zero flux, nothing to assemble
+
+    // Heat-flux walls: gradient closure with the temperature itself.
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+      WALL_HF, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *temperature_, *dtdx_);
   }
 }
 
 void
 HeatCondEquationSystem::solve_and_update()
 {
-  // Presently calls through to the base class implementation.
+  // The gradient of the initial state, before the first iteration.
+  if (isInit_) {
+    compute_projected_nodal_gradient();
+    isInit_ = false;
+  }
+
   EquationSystem::solve_and_update();
+}
+
+void
+HeatCondEquationSystem::post_update()
+{
+  compute_projected_nodal_gradient();
+}
+
+void
+HeatCondEquationSystem::compute_projected_nodal_gradient()
+{
+  Kokkos::Timer timer;
+  gradDriver_->execute();
+  Kokkos::fence();
+  timeMisc_ += timer.seconds();
 }
 
 } // namespace mare

@@ -222,19 +222,16 @@ main(int argc, char** argv)
       stk::mesh::put_field_on_entire_mesh(
         specificHeat);
 
-      // Declare the wall temperature at each SCS integration point of a face.
-      stk::mesh::Field<double>& wallTemperature =
+      // Declare the nodal specified temperature on the walls.
+      stk::mesh::Field<double>& temperatureBc =
         metaData.declare_field<double>(
-          stk::topology::FACE_RANK,
-          "wall_temperature");
-
-      constexpr int numWallIp = mare::cvfem::Tri3SCSElement::numScsIp;
+          stk::topology::NODE_RANK,
+          "temperature_bc");
 
       for (stk::mesh::Part* wallPart : wallParts) {
         stk::mesh::put_field_on_mesh(
-          wallTemperature,
+          temperatureBc,
           *wallPart,
-          numWallIp,
           nullptr);
       }
 
@@ -301,7 +298,7 @@ main(int argc, char** argv)
       for (std::size_t k = 0; k < walls.size(); ++k) {
         stk::mesh::field_fill<stk::ngp::DeviceSpace>(
           walls[k].second,
-          wallTemperature,
+          temperatureBc,
           stk::mesh::Selector(*wallParts[k]));
       }
 
@@ -367,7 +364,7 @@ main(int argc, char** argv)
             sideBlock,
             *coordinates,
             temperature,
-            wallTemperature,
+            temperatureBc,
             conductivity,
             penaltyFactor);
         }

@@ -95,9 +95,10 @@ main()
         "heat conduction system");
   check(realm.materialProperties.constants.at("specific_heat") == 2.0,
         "specific heat");
-  check(realm.wallBoundaryConditions.size() == 2, "two walls");
+  check(realm.wallBoundaryConditions.size() == 3, "three walls");
   check(realm.wallBoundaryConditions[0].type == "temperature", "penalty wall");
   check(realm.wallBoundaryConditions[1].type == "convection", "convection wall");
+  check(realm.wallBoundaryConditions[2].type == "adiabatic", "adiabatic wall");
   check(realm.pdeContributions.at("temperature")
           == std::vector<std::string>{"time", "diffusion"},
         "temperature terms: time, diffusion");
@@ -115,6 +116,25 @@ main()
                  "linear solver 't'");
   check_rejected(with("        - r\n", "        - q\n"), "realm 'q'");
   check_rejected(with("type: tpetra", "type: epetra"), "not supported yet");
+
+  // A wall with no wall_user_data, or an empty one, is adiabatic.
+  const std::string walls =
+    "      systems:\n"
+    "        - HeatConduction:\n"
+    "            name: hc\n"
+    "    boundary_conditions:\n"
+    "      - wall_boundary_condition: w1\n"
+    "        target_name: s1\n"
+    "      - wall_boundary_condition: w2\n"
+    "        target_name: s2\n"
+    "        wall_user_data: {}\n";
+  const mare::SimulationOptions withWalls = mare::parse_input_string(
+    with("      systems:\n        - HeatConduction:\n            name: hc\n",
+         walls));
+  check(withWalls.realms[0].wallBoundaryConditions.size() == 2
+          && withWalls.realms[0].wallBoundaryConditions[0].type == "adiabatic"
+          && withWalls.realms[0].wallBoundaryConditions[1].type == "adiabatic",
+        "adiabatic walls");
 
   // PDE terms are read per dof; the terms themselves are checked by the
   // equation system.

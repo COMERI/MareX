@@ -27,8 +27,8 @@ class LinearSystem;
 // element node that owns the point, and its derivative added to the matrix. dT/dx_j is the element
 // gradient at the point, T_bip and k are interpolated from the face nodes, and
 // lambda = penaltyFactor * k / L with 1/L = sum_faceNodes dN/dx_j A_j / |A|.
-// The wall temperature is a face-rank field with one component per face
-// integration point. The parts share one face:element topology pair, checked
+// The specified temperature is the nodal field temperature_bc, interpolated
+// to the face integration points. The parts share one face:element topology pair, checked
 // by the topology dispatch.
 class AssembleDiffusionScsPenaltyWallAlg
   : public TopologyDispatch<AssembleDiffusionScsPenaltyWallAlg, SolverAlgorithm>
@@ -41,7 +41,7 @@ public:
     LinearSystem& linsys,
     stk::mesh::Field<double>& coordinates,
     stk::mesh::Field<double>& temperature,
-    stk::mesh::Field<double>& wallTemperature,
+    stk::mesh::Field<double>& temperatureBc,
     stk::mesh::Field<double>& conductivity,
     const double penaltyFactor);
 
@@ -62,7 +62,7 @@ private:
 
   stk::mesh::Field<double>& temperature_;
 
-  stk::mesh::Field<double>& wallTemperature_;
+  stk::mesh::Field<double>& temperatureBc_;
 
   stk::mesh::Field<double>& conductivity_;
 

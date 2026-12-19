@@ -35,7 +35,7 @@ void assemble_face_flux(
   const stk::mesh::NgpMesh& ngpMesh,
   const auto& coordinatesData,
   const auto& temperatureData,
-  const auto& wallTemperatureData,
+  const auto& temperatureBcData,
   const auto& conductivityData,
   const auto& linsys,
   const double penaltyFactor,
@@ -150,9 +150,10 @@ void assemble_face_flux(
           temperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
-      // Face coordinates and conductivity in side order, so the area vector
-      // points outward.
+      // Face coordinates, conductivity and specified temperature in side
+      // order, so the area vector points outward.
       double faceConductivity[nodesPerFace];
+      double faceTemperatureBc[nodesPerFace];
 
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
         const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
@@ -161,6 +162,8 @@ void assemble_face_flux(
         }
         faceConductivity[faceNode] =
           conductivityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceTemperatureBc[faceNode] =
+          temperatureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
       // Face geometry and element gradients at the face integration points.
@@ -170,10 +173,6 @@ void assemble_face_flux(
       Element::template face_grad_op<FaceElement>(faceOrdinal,
                                                   coordinates,
                                                   dndx);
-
-      // Wall temperature at each integration point of this face.
-      auto wallTemperature =
-        wallTemperatureData.entity_values(faceIndex);
 
       double lhs[nodesPerElement * nodesPerElement] = {};
       double rhs[nodesPerElement] = {};
@@ -199,13 +198,15 @@ void assemble_face_flux(
         }
         inverseLength /= aMag;
 
-        // Conductivity and temperature at the integration point.
+        // Conductivity, temperature and specified temperature at the ip.
         double conductivity = 0.0;
         double temperatureBip = 0.0;
+        double temperatureBcBip = 0.0;
         for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
           const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
           conductivity += shapeFcn(ip, faceNode) * faceConductivity[faceNode];
           temperatureBip += shapeFcn(ip, faceNode) * nodalTemperature[node];
+          temperatureBcBip += shapeFcn(ip, faceNode) * faceTemperatureBc[faceNode];
         }
 
         // lambda |A|
@@ -213,9 +214,7 @@ void assemble_face_flux(
           penaltyFactor * conductivity * inverseLength * aMag;
 
         // intFlux = -k dT/dx_j A_j + lambda (T_bip - Tspec_bip) |A|
-        double intFlux =
-          penalty
-          * (temperatureBip - wallTemperature(stk::mesh::ComponentIdx(ip)));
+        double intFlux = penalty * (temperatureBip - temperatureBcBip);
 
         for (int node = 0; node < nodesPerElement; ++node) {
           double dndxDotArea = 0.0;
@@ -255,13 +254,13 @@ AssembleDiffusionScsPenaltyWallAlg(
   LinearSystem& linsys,
   stk::mesh::Field<double>& coordinates,
   stk::mesh::Field<double>& temperature,
-  stk::mesh::Field<double>& wallTemperature,
+  stk::mesh::Field<double>& temperatureBc,
   stk::mesh::Field<double>& conductivity,
   const double penaltyFactor)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
     temperature_(temperature),
-    wallTemperature_(wallTemperature),
+    temperatureBc_(temperatureBc),
     conductivity_(conductivity),
     penaltyFactor_(penaltyFactor)
 {
@@ -303,8 +302,8 @@ AssembleDiffusionScsPenaltyWallAlg::execute_face_element(
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto wallTemperatureData =
-    wallTemperature_.data<
+  auto temperatureBcData =
+    temperatureBc_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
@@ -355,7 +354,7 @@ AssembleDiffusionScsPenaltyWallAlg::execute_face_element(
         ngpMesh,
         coordinatesData,
         temperatureData,
-        wallTemperatureData,
+        temperatureBcData,
         conductivityData,
         linsysHandle,
         penaltyFactor,

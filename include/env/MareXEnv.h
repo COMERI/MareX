@@ -12,12 +12,14 @@
 
 #include <fstream>
 #include <ostream>
+#include <streambuf>
 #include <string>
 
-// Process-wide environment, as Mare-Nalu's NaluEnv: the communicator and the
-// log. marexOutputP0() writes on rank 0 only, to the log file if one is set
-// and to std::cout otherwise; on other ranks it discards the output, so
-// logging costs nothing there.
+// Process-wide environment: the communicator and the log. The log is
+// std::cout itself: initialize() points it at the log file on rank 0 and at no
+// buffer elsewhere, so MareX's output and that of the libraries writing to
+// std::cout (Belos, STK) go to the file on rank 0 and are dropped on the
+// other ranks. marexOutputP0() returns std::cout. std::cerr is untouched.
 
 namespace mare{
 
@@ -27,7 +29,10 @@ public:
 
   static MareXEnv& self();
 
-  // Call once, after MPI is initialized.
+  // Restores std::cout's own buffer before the log file closes.
+  ~MareXEnv();
+
+  // Call once, after MPI is initialized; redirects std::cout to the log.
   void initialize(stk::ParallelMachine comm, const std::string& logFileName);
 
   std::ostream& marexOutputP0();
@@ -49,10 +54,11 @@ private:
   int rank_ = 0;
   int size_ = 1;
 
-  std::ofstream logFile_;
+  // The log file, rank 0 only.
+  std::filebuf logBuffer_;
 
-  // A stream with no buffer: writes to it are dropped.
-  std::ostream nullStream_{nullptr};
+  // std::cout's own buffer, restored at exit.
+  std::streambuf* stdoutBuffer_ = nullptr;
 };
 
 } // namespace mare
