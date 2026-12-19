@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
+#include "physics_helper/ScalarDiffusionIp.h"
 
 #include "linear_system/LinearSystem.h"
 
@@ -141,34 +142,9 @@ void assemble_element_diffusion(
       double rhs[nodesPerElement] = {};
 
       for (int ip = 0; ip < Element::numScsIp; ++ip) {
-
-        // Left and right nodes for this ip.
-        const int il = Element::lrscv(ip, 0);
-        const int ir = Element::lrscv(ip, 1);
-
-        // Conductivity at the ip.
-        double kIp = 0.0;
-        for (int ic = 0; ic < nodesPerElement; ++ic) {
-          kIp += shapeFcn(ip, ic) * nodalConductivity[ic];
-        }
-
-        // Diffusive flux qDiff = -k dT/dx_j A_j and its derivatives.
-        double qDiff = 0.0;
-        for (int ic = 0; ic < nodesPerElement; ++ic) {
-          double lhsfacDiff = 0.0;
-          for (int j = 0; j < Element::spatialDim; ++j) {
-            lhsfacDiff += -kIp * dndx(ip, ic, j) * areaVec(ip, j);
-          }
-          qDiff += lhsfacDiff * nodalTemperature[ic];
-
-          // lhs; il then ir
-          lhs[il * nodesPerElement + ic] += lhsfacDiff;
-          lhs[ir * nodesPerElement + ic] -= lhsfacDiff;
-        }
-
-        // rhs; il then ir
-        rhs[il] -= qDiff;
-        rhs[ir] += qDiff;
+        scalar_diffusion_ip<Element>(
+          ip, shapeFcn, dndx, areaVec, nodalConductivity, nodalTemperature,
+          lhs, rhs);
       }
 
       // Add the element contribution into the linear system.

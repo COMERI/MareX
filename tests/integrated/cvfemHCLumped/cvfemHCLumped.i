@@ -56,7 +56,7 @@ realms:
       options:
  
       - pde_contributions:
-          temperature: [lumped_time, diffusion]
+          temperature: [lumped_time_diffusion]
 
     boundary_conditions:
 

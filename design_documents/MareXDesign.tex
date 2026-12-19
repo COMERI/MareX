@@ -468,16 +468,22 @@ only add the part to the existing algorithm's \texttt{partVec\_}, and
 their arguments are not used.  One algorithm object therefore serves every
 part of its type, and execution selects the union of its parts.  A
 different class of the same type is a separate algorithm.
-\texttt{AlgorithmType} is currently
-\texttt{INTERIOR} or \texttt{WALL}.
+\texttt{AlgorithmType} is \texttt{INTERIOR}, \texttt{WALL}
+(specified-value walls: the weak wall temperature) or \texttt{WALL\_HF}
+(heat-flux walls: convection, adiabatic).  Separate types give separate
+algorithms of one class, so a class can read a different field on each
+(Section~\ref{sec:bc}).
 
 \subsection{Use}
 
-The application uses one field driver: \texttt{Realm::compute\_geometry}
-fills the dual nodal volume with a \texttt{ComputeNodalVolumeDriver}
-holding \texttt{ComputeNodalVolumeScvElemAlg}, registered on every
-interior part.  The nodal gradients are exercised only by the unit tests,
-which register the topology root parts:
+The application uses two field drivers.  The realm fills the dual nodal
+volume in \texttt{compute\_geometry} with a
+\texttt{ComputeNodalVolumeDriver} holding
+\texttt{ComputeNodalVolumeScvElemAlg}, registered on every interior part,
+and returns it from \texttt{dual\_nodal\_volume()}.  The heat conduction
+system owns a \texttt{ComputeNodalGradScalarDriver} for the projected
+nodal gradient \texttt{dtdx} (Section~\ref{sec:heatgrad}), registered on
+the interior parts and the wall sideblocks.  The unit tests register the topology root parts:
 \begin{lstlisting}
 ComputeNodalGradScalarDriver gradDriver(bulk, gradT);
 
@@ -1126,12 +1132,14 @@ problem one such step converges; a nonlinear problem repeats it
 
 \section{Heat Conduction}\label{sec:heat}
 
-Heat conduction is the first physics built on the linear system: four
-solver algorithms, two element algorithms on the same block (SCS
-diffusion and the SCV time term), a face:element algorithm for the wall
-temperature and a face algorithm for convection, solved with GMRES and Jacobi each time step.
+Heat conduction is the first physics built on the linear system: two
+element algorithms on the same block (SCS diffusion and the SCV time
+term), or one fused algorithm for both
+(Section~\ref{sec:fused}), a face:element algorithm for the wall
+temperature and a face algorithm for convection, solved with GMRES and
+Jacobi each time step.
 
-All four assemble in residual form: lhs $=\partial(\text{flux})/
+All assemble in residual form: lhs $=\partial(\text{flux})/
 \partial T$ and rhs $=-\text{flux}$ at the current temperature, computed
 from the actual fluxes.  The solve gives the increment $\delta T$, which is
 copied to the \texttt{tTmp} field and added to the temperature on the
@@ -1165,7 +1173,8 @@ Per element: gather
 coordinates, $T$ and $k$; call \texttt{determinant} (area vectors) and
 \texttt{grad\_op} ($\partial N/\partial x$ at the SCS points); then, with
 \texttt{lhs} and \texttt{rhs} zeroed, one loop over the SCS integration
-points, as in Mare-Nalu's \texttt{ScalarDiffElemKernel}:
+points, as in Mare-Nalu's \texttt{ScalarDiffElemKernel}, each a call to
+the helper \texttt{scalar\_diffusion\_ip} (Section~\ref{sec:fused}):
 \begin{lstlisting}
 il, ir = lrscv(ip);  kIp = sum_ic N(ip,ic) k_ic
 qDiff = 0
@@ -1222,7 +1231,7 @@ This is Mare-Nalu's \texttt{ScalarFluxPenaltyElemKernel}.
 
 Some wall conditions need only the face.  The example is convection to a
 surrounding temperature $T^{\infty}$ with heat transfer coefficient $h_c$,
-registered as \texttt{WALL} on the sideblocks of its surfaces.  At each face integration point with nearest node $n$, the
+registered as \texttt{WALL\_HF} on the sideblocks of its surfaces.  At each face integration point with nearest node $n$, the
 outward flux is
 \[
 q_w = h_c\,(T_{\mathrm{bip}} - T^{\infty}_{\mathrm{bip}})\,|\mathbf{A}|.
@@ -1270,10 +1279,11 @@ for (sideBlock : surface_2->subsets())        // face:element
     WALL, sideBlock, ...);
 for (sideBlock : surface_1->subsets())        // face only
   driver.add_algorithm<AssembleConvectionScsWallAlg>(
-    WALL, sideBlock, ...);
+    WALL_HF, sideBlock, ...);
 \end{lstlisting}
-Both are \texttt{WALL}; the class in the key keeps them separate
-(Section~\ref{sec:solverdriver}).
+The class in the key keeps them separate (Section~\ref{sec:solverdriver});
+the type follows the wall kind (Section~\ref{sec:bc}).  The unit test
+registers both as \texttt{WALL}, which gives the same solve.
 
 \subsection{Time term: \texttt{AssembleHeatCondTimeScvElemAlg}}
 
@@ -1286,7 +1296,8 @@ SCV class (\texttt{Traits::Scv}, \texttt{Tet4SCVElement}):
 \texttt{build\_elem\_to\_node\_graph(partVec\_)}.  Per element: gather
 coordinates, $\rho$, $c_p$, $T$ and $T^{\mathrm{old}}$; compute the SCV
 volumes (\texttt{determinant}); then, with backward Euler, at each SCV
-integration point owned by node $n = \texttt{ip\_node}(s)$:
+integration point owned by node $n = \texttt{ip\_node}(s)$, each a call
+to the helper \texttt{heat\_cond\_time\_ip}:
 \begin{lstlisting}
 rho_ip, cp_ip, T_ip, Told_ip = sum_c N(s,c) (rho, cp, T, Told)_c
 massFac = rho_ip * cp_ip * V_s / dt
@@ -1347,6 +1358,7 @@ Field & Rank, size & Role \\
 \texttt{temperature\_bc} & node, 1 & $T_w$ on weak-temperature walls \\
 \texttt{heat\_transfer\_coefficient} & node, 1 & $h_c$ on convection walls \\
 \texttt{reference\_temperature} & node, 1 & $T^{\infty}$ on convection walls \\
+\texttt{dtdx} & node, $d$ & projected nodal gradient (application) \\
 \texttt{linear\_system\_local\_ids} & node, 2 (int) & row and column local ids \\
 \bottomrule
 \end{tabular}
@@ -1373,7 +1385,7 @@ driver.add_algorithm<AssembleHeatCondTimeScvElemAlg>(
   dt);
 for (sideBlock : surface_2->subsets())
   driver.add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
-    WALL, sideBlock, coordinates, temperature, wallTemperature,
+    WALL, sideBlock, coordinates, temperature, temperatureBc,
     conductivity, penaltyFactor);
 for (sideBlock : surface_1->subsets())
   driver.add_algorithm<AssembleConvectionScsWallAlg>(
@@ -1394,6 +1406,30 @@ for (step = 1; step <= numSteps; ++step) {
 \end{lstlisting}
 The old state is set by a device copy at the end of each step; it is a
 device write, so no synchronization is needed.
+
+\subsection{Projected nodal gradient}\label{sec:heatgrad}
+
+The application computes the nodal gradient $\nabla T$ into \texttt{dtdx}
+(a vector field on the interior parts, written as a vector,
+\texttt{set\_field\_output\_type} \texttt{VECTOR\_3D}) with the SCS form of
+Section~\ref{sec:scs}, lumped by the dual nodal volume.  No kernel reads it
+yet; it is the gradient later terms (stabilization, advection) will use.
+\begin{lstlisting}
+INTERIOR  ComputeNodalGradScalarScsElemAlg      temperature      each block
+WALL      ComputeNodalGradScalarScsBoundaryAlg  temperature_bc   weak-temperature walls
+WALL_HF   ComputeNodalGradScalarScsBoundaryAlg  temperature      convection, adiabatic
+\end{lstlisting}
+The boundary closure reads the value the wall imposes: the specified
+temperature where it is weak, the solution where the wall gives a flux.
+The driver keeps one algorithm per type and class, and a later
+registration only adds its part, so the two fields need the two types.
+Every exposed face must be in some wall: a face in none gets no closure,
+and the gradient at its nodes is wrong.
+
+It is computed once before the first solve and after every update, from
+the base's \texttt{post\_update()} hook (Section~\ref{sec:eqsys}), and
+timed as \texttt{misc}.  The output at time 0 is written before the first
+solve, so it holds the zero fill.
 
 \subsection{Verification}\label{sec:heatverify}
 
@@ -1450,6 +1486,92 @@ The test writes \texttt{heat\_conduction\_solve.exo} for inspection.
 
 % Long class names in running text: allow looser spacing from here on.
 \sloppy
+
+\section{Physics Helpers and Fused Algorithms}\label{sec:fused}
+
+\subsection{Motivation}
+
+Each solver algorithm gathers its element data and adds its element
+matrix with its own \texttt{sum\_into}, which is atomic.  Time and
+diffusion on the same block therefore visit every element twice: two
+gathers of the coordinates and the temperature, two geometry evaluations
+of the shared coordinates, and two atomic adds into the same rows.  A
+typical system has a time, an advection--diffusion and a source term, so
+the repetition grows with the terms.  New boundary faces do not repeat
+anything (each face is visited once), so the issue is the interior.
+
+The choice made is to fuse by hand where it makes natural sense, not to
+fuse automatically from the term list: a fused algorithm is its own term
+name and its own class, like any other variant (no term lists or
+switches inside kernels).  What makes it cheap to write is that the
+per-integration-point physics is shared.
+
+\subsection{Physics helpers}
+
+\texttt{include/physics\_helper/} holds header-only
+\texttt{KOKKOS\_INLINE\_FUNCTION}s, one per term, each acting at one
+integration point and templated on the element class.  A helper takes the
+gathered nodal arrays, the geometry views and a shape-function table, and
+adds into the element \texttt{lhs} and \texttt{rhs}; it gathers nothing,
+fills no table and calls no \texttt{sum\_into}.
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Helper & Loop & Uses \\
+\midrule
+\texttt{heat\_cond\_time\_ip} & SCV & \texttt{ip\_node}, $V_s$, $\rho$,
+$c_p$, $T$, $T^{\mathrm{old}}$, $\Delta t$ \\
+\texttt{scalar\_diffusion\_ip} & SCS & \texttt{lrscv},
+$\partial N/\partial x$, $\mathbf{A}$, $k$, $\phi$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The shape-function table is the caller's choice: the SCV table filled by
+\texttt{shape\_fcn} gives the consistent mass, by
+\texttt{shifted\_shape\_fcn} the lumped one; the helper is the same.  The
+separate algorithms (\texttt{AssembleHeatCondTimeScvElemAlg},
+\texttt{AssembleDiffusionScsElemAlg}) are a gather, the geometry, one ip
+loop of helper calls and a \texttt{sum\_into}; their results are
+bit-for-bit those of the inline loops they replaced.  In a release build
+the helpers are inlined (no helper symbol in the objects).
+
+\subsection{Fused time and diffusion: \texttt{AssembleHeatCondTimeDiffElemAlg}}
+
+\texttt{include/fused/}, \texttt{src/fused/}.  Registered as
+\texttt{INTERIOR} by the term \texttt{lumped\_time\_diffusion}; the class takes
+a \texttt{lumpedMass} argument, so a consistent \texttt{time\_diffusion} needs
+only its registration.  The launcher uses both element classes of the
+topology:
+\begin{lstlisting}
+using ScsElement = typename Traits::Scs;
+using ScvElement = typename Traits::Scv;
+static_assert(ScsElement::nodesPerElement == ScvElement::nodesPerElement);
+\end{lstlisting}
+Per thread: one scratch block (coordinates shared by both classes, SCS
+area vectors, $\partial N/\partial x$ and shape functions, SCV volumes and
+shape functions), the two tables filled once.  Per element:
+\begin{lstlisting}
+gather coordinates, rho, cp, k, T, Told           // once
+ScsElement::determinant(coordinates, areaVec)
+ScsElement::grad_op(coordinates, dndx)
+ScvElement::determinant(coordinates, scvVolume)
+for ip in SCS: scalar_diffusion_ip<ScsElement>(...)
+for ip in SCV: heat_cond_time_ip<ScvElement>(...)
+sum_into<nodesPerElement>(nodes, lhs, rhs)        // once
+\end{lstlisting}
+\texttt{initialize\_connectivity()} is
+\texttt{build\_elem\_to\_node\_graph}, as for the separate algorithms.
+The cvfemHCLumped regression test uses it and matches its gold file
+(from the separate algorithms) to $2.8\times10^{-13}$, round-off from one
+combined \texttt{sum\_into}.
+
+\subsection{Adding terms}
+
+A new term is a helper first; a separate algorithm and any fused
+algorithm then call it.  Advection, for example, is
+\texttt{scalar\_advection\_ip} in the same SCS loop, after diffusion; it
+needs the mass flow at each SCS integration point, and upwinding variants
+are separate helpers chosen by the algorithm at registration.
 
 \section{Application}\label{sec:app}
 
@@ -1801,7 +1923,7 @@ Member & Role \\
 \texttt{dofName\_}, \texttt{solution\_}, \texttt{increment\_} & the unknown and
 its increment field \\
 \texttt{firstResidualNorm\_} & residual norm at the first iteration of the step \\
-timers & \texttt{solve\_and\_update}, assemble, solve \\
+timers & \texttt{solve\_and\_update}, assemble, solve, misc \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1841,6 +1963,7 @@ for k < max_iterations:
   linsys.solve(x, method, preconditioner, tolerance, max_iterations, kspace)
   linsys.copy_tpetra_to_stk(x, increment)
   solution += increment            // field_axpy<DeviceSpace>
+  post_update()                    // virtual, empty in the base
 \end{lstlisting}
 Each iteration logs $|R|$ and the linear iterations (and whether the
 linear solve converged).  The first iteration always solves, so every
@@ -1853,8 +1976,11 @@ answer.
 
 \texttt{solve\_and\_update} is virtual so that a system can add work
 around the base loop (property updates, post-processing) without
-repeating it.  \texttt{HeatCondEquationSystem} overrides it and, for now,
-calls the base.
+repeating it.  \texttt{post\_update()} is the hook for work after each
+update inside the loop.  \texttt{HeatCondEquationSystem} overrides
+\texttt{solve\_and\_update} to compute the projected nodal gradient before
+the first solve, then calls the base; its \texttt{post\_update} recomputes
+the gradient (Section~\ref{sec:heatgrad}).
 
 \subsection{Coupled systems}
 
@@ -1871,11 +1997,14 @@ temperature increment (Section~\ref{sec:heat}).
 \begin{itemize}
 \item \emph{Constructor:} reads
 \texttt{pde\_contributions: temperature} (missing throws); each term must
-be \texttt{time}, \texttt{lumped\_time} or \texttt{diffusion}, with at
-most one time term.
+be \texttt{time}, \texttt{lumped\_time}, \texttt{diffusion} or
+\texttt{lumped\_time\_diffusion}.  A fused term counts as each of its terms,
+and each term appears at most once, so \texttt{lumped\_time\_diffusion} excludes
+the other three.
 \item \emph{\texttt{register\_nodal\_fields}:} \texttt{temperature} (two
 states), \texttt{tTmp} (the increment), \texttt{thermal\_conductivity},
-\texttt{density} and \texttt{specific\_heat} on the interior parts, then
+\texttt{density}, \texttt{specific\_heat} and \texttt{dtdx} on the
+interior parts, then
 \texttt{register\_solution("temperature", ...)}.
 \item \emph{\texttt{register\_wall\_bc\_fields}:} per sideblock, by wall
 type (Section~\ref{sec:bc}).
@@ -1892,12 +2021,15 @@ Term & Class & Arguments \\
 $\Delta t$, consistent \\
 \texttt{lumped\_time} & \texttt{AssembleHeatCondTimeScvElemAlg} & $\rho$,
 $c_p$, $\Delta t$, lumped \\
+\texttt{lumped\_time\_diffusion} & \texttt{AssembleHeatCondTimeDiffElemAlg} &
+$\rho$, $c_p$, $k$, $\Delta t$, lumped \\
 \bottomrule
 \end{tabular}
 \end{center}
 The choice is made once, on the host, by name; the kernels contain no
 switches.  A term left out of the list is simply absent (no time term
-gives a steady solve per step).
+gives a steady solve per step).  It also registers the interior
+gradient algorithm (Section~\ref{sec:heatgrad}).
 
 \subsection{Adding an equation system}
 
@@ -1931,15 +2063,17 @@ joins the same algorithm.
 
 \begin{description}
 \item[\texttt{temperature}] Weak wall temperature (penalty, factor 2):
-\texttt{AssembleDiffusionScsPenaltyWallAlg}, a face:element algorithm.
-Data: \texttt{temperature\_bc}, a nodal field interpolated to the face
-integration points.
+\texttt{AssembleDiffusionScsPenaltyWallAlg}, a face:element algorithm,
+type \texttt{WALL}.  Data: \texttt{temperature\_bc}, a nodal field
+interpolated to the face integration points.
 \item[\texttt{heat\_transfer\_coefficient}, \texttt{reference\_temperature}]
 Convection $h_c(T - T^{\infty})$: \texttt{AssembleConvectionScsWallAlg},
-a face algorithm.  Data: the nodal fields of the same names.
+a face algorithm, type \texttt{WALL\_HF}.  Data: the nodal fields of the
+same names.
 \item[(none, or empty)] Adiabatic: zero flux, so no solver algorithm and
-no data.  The wall is still registered, so algorithms that need every
-boundary face (the boundary closure of the nodal gradient) see it.
+no data; type \texttt{WALL\_HF}.  The wall is still registered, so
+algorithms that need every boundary face (the boundary closure of the
+nodal gradient) see it.
 \end{description}
 Any other combination of keys throws.  Every exposed surface should be
 named by a boundary condition; adiabatic walls are listed explicitly, as
@@ -1957,9 +2091,11 @@ face integration points inside the algorithm.  A nodal field is shared by
 two surfaces that meet on an edge, and holds the value set last; this is
 rare and accepted.  Nodal boundary data also lets the equation system
 choose, at registration, whether a boundary algorithm reads the specified
-value or the solution: for example, a boundary closure of the nodal
-gradient takes \texttt{temperature\_bc} on a weak-temperature wall and
-\texttt{temperature} elsewhere.
+value or the solution: the boundary closure of the nodal gradient takes
+\texttt{temperature\_bc} on a weak-temperature wall (\texttt{WALL}) and
+\texttt{temperature} on heat-flux walls (\texttt{WALL\_HF}).  The two
+types are what let one class read two fields (Section~\ref{sec:heatgrad});
+radiation and other heat-flux forms join \texttt{WALL\_HF}.
 
 \subsection{Future conditions}
 
@@ -2009,16 +2145,24 @@ assemble           EquationSystem::solve_and_update, driver_->execute()
   execute          SolverAlgDriver::execute, zero and algorithms
   load_complete    SolverAlgDriver::execute, endAssembly (the MPI)
 solve              EquationSystem::solve_and_update, linsys_->solve
+misc               work outside the loop's own steps (projected nodal gradient)
 \end{lstlisting}
 Each is a \texttt{Kokkos::Timer} read after \texttt{Kokkos::fence()},
 since kernels are asynchronous on a GPU; the fences are cheap there and
 free on Serial.  The reductions are collective; only rank 0 writes.
 Imbalance in \texttt{execute} shows as waiting in
-\texttt{load\_complete}.  On the cvfemHC test (2 ranks, no build type:
-unoptimized, assertions on) assembly is 98\% of the run (31 of 32 s) and
-the solve 0.5 s, far more than the kernels need: per-call set-up
-(\texttt{get\_updated\_ngp\_mesh}, \texttt{data<>()}) or the build type is
-the first suspect.
+\texttt{load\_complete}.  The build type matters: with no
+\texttt{CMAKE\_BUILD\_TYPE} (unoptimized, assertions on, so the
+\texttt{sum\_into} debug checks run) cvfemHC on 2 ranks spends 31 of 32 s
+in assembly; a release build cuts assembly from 24.1 to 0.55 s.  Timings
+are taken from a release build.
+
+\paragraph{Comparison with Mare-Nalu.}  On heat conduction with a lumped
+time term (10 ranks, release builds) the fused algorithm
+(\texttt{[lumped\_time\_diffusion]}, Section~\ref{sec:fused}) appears
+faster than the separate time and diffusion algorithms, and MareX is very
+competitive with Mare-Nalu.  Timings vary from run to run, so no figures
+are kept here.
 
 \section{Testing}\label{sec:tests}
 
@@ -2074,7 +2218,7 @@ on different rank counts never share output:
 Test & Interior terms & Ranks, tolerance \\
 \midrule
 \texttt{cvfemHC} & \texttt{time}, \texttt{diffusion} & 1 and 2, $10^{-10}$ \\
-\texttt{cvfemHCLumped} & \texttt{lumped\_time}, \texttt{diffusion} & 1
+\texttt{cvfemHCLumped} & \texttt{lumped\_time\_diffusion} (fused) & 1
 and 2, $10^{-10}$ \\
 \bottomrule
 \end{tabular}
@@ -2119,6 +2263,9 @@ register after) and loops over its systems; equation systems own their
 linear systems and the nonlinear loop.
 \item Boundary conditions are registered per sideblock, so every solver
 algorithm sees one face:element pair.
+\item Per-ip physics lives in header-only helpers; algorithms own the
+gather, geometry and \texttt{sum\_into}.  A fused algorithm is its own
+term and class, composed of helper calls.
 \end{enumerate}
 
 \section{Open Items}\label{sec:open}
@@ -2151,9 +2298,8 @@ STK state rotation is the alternative.
 \item \textbf{Variable conductivity.}  With uniform $k$ the heat
 conduction solution does not depend on $k$; a variable-$k$ exact solution
 is needed to test the conductivity path.
-\item \textbf{Assembly cost.}  The timers show assembly dominating the
-run (Section~\ref{sec:timers}); profile the per-call set-up of the algorithms
-and compare with a release build.
+\item \textbf{Assembly cost.}  Profile the assembly kernels against
+Mare-Nalu's (Section~\ref{sec:timers}).
 \item \textbf{Application.}  The time step is fixed at registration
 (variable steps need the algorithms to read it from the time integrator);
 only constant properties and initial conditions (other kinds are new
@@ -2162,11 +2308,9 @@ type key in the input); no restart; \texttt{output\_level} is read but
 not used.
 \item \textbf{Boundary conditions.}  Specified flux, open and symmetry
 conditions (Section~\ref{sec:bc}).  A coverage check: every locally
-owned boundary face must belong to a boundary-condition sideblock.  A boundary gradient that takes
-\texttt{temperature\_bc} on some walls and \texttt{temperature} on others
-needs separate algorithms: the field \texttt{AlgorithmDriver} keeps one
-algorithm per type and class, so a later registration with another field
-only adds its part.
+owned boundary face must belong to a boundary-condition sideblock; a
+face in none gives a wrong projected gradient at its nodes
+(Section~\ref{sec:heatgrad}).
 \item \textbf{Coupled systems.}  A container of segregated systems (low
 Mach) and transfers between realms (Section~\ref{sec:eqsys}).
 \end{enumerate}
