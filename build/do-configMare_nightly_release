@@ -9,8 +9,12 @@ EXTRA_ARGS=$@
 find . -name "CMakeFiles" -exec rm -rf {} \;
 rm -f CMakeCache.txt
 
+# Optimized build by default (see CMakeLists.txt); for the slower checked
+# build, run this script with -DCMAKE_BUILD_TYPE=Debug (arguments override
+# the options below).
 $cmake_exe \
   -DTrilinos_DIR:PATH=$trilinos_install_dir/lib/cmake/Trilinos \
   -DYAML_DIR:PATH=$yaml_dir \
+  -DCMAKE_BUILD_TYPE=RELEASE \
 $EXTRA_ARGS \
 ../
