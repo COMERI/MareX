@@ -13,7 +13,7 @@ The MareX documentation design files are found under the design_documents direct
 
 ### Building MareX
 
-Detailed build instructions for MareX are a [WIP]. The [Nalu Documentation](https://nalu.readthedocs.io/en/latest/) represent a good first step towards building this code. MareX requires Trilinos (STK, Kokkos, Tpetra, Belos, Ifpack2), MPI, C++20 and yaml-cpp 0.9.0; see build/do-configMare_nightly_release
+Build instructions, with the tested versions of every library, are in [build/README.md](build/README.md). MareX requires Trilinos (STK, Kokkos, Tpetra, Belos, Ifpack2), MPI, C++20 and yaml-cpp 0.9.0.
 
 ### Nightly Testing Status
 

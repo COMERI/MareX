@@ -3,6 +3,12 @@ cmake_minimum_required(VERSION 3.20)
 
 project(mare LANGUAGES CXX)
 
+# Optimized unless a build type is given (e.g. Debug for the checks).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+message(STATUS "CMAKE_BUILD_TYPE = ${CMAKE_BUILD_TYPE}")
+
 add_compile_options(
     -Wall
     -Wextra
