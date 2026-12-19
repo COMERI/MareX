@@ -1,6 +1,6 @@
 ![MareX logo](logo/MareX-logo-black.png "Feel free to use this logo; co-designed by SRDomino")
 
-MareX is a device-resident CVFEM prototype on STK, Kokkos and Tpetra; a path-forward for Mare-Nalu.
+MareX is a device-resident CVFEM prototype on STK, Kokkos and Tpetra; a path-forward for Mare-Nalu. Claude-enabled.
 
 ### Referencing MareX
 When disseminating technical work that includes MareX simulations, please reference the following original Nalu citation:
