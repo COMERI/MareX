@@ -278,8 +278,9 @@ that depend on the element class come from the class, not the node count.
 \texttt{num\_face\_integration\_points(topo)} returns
 \texttt{Traits::Scs::numScsIp} of a supported face (Mare-Nalu:
 \texttt{get\_surface\_master\_element(topo)->numIntPoints\_}) and throws
-otherwise, so an unsupported face fails when its field is registered,
-before the mesh is populated.
+otherwise, so an unsupported face fails when a face-rank field sized by it
+is registered, before the mesh is populated.  No field uses it at present
+(the specified wall temperature is nodal, Section~\ref{sec:bc}).
 
 \paragraph{Why CRTP.}  A virtual function cannot be a template, so the
 base cannot reach a templated launcher through a virtual call.  With the
@@ -1184,10 +1185,9 @@ Registered as \texttt{WALL} on each sideblock of the wall surfaces; key
 $\{\texttt{WALL}, \text{Tri3}, \text{Tet4}\}$, so all such walls share one
 algorithm.  \texttt{execute()} is \texttt{dispatch\_face\_element()},
 which checks the pair, and \texttt{initialize\_connectivity()} is
-\texttt{build\_face\_elem\_to\_node\_graph(partVec\_)}.  The specified temperature is a face-rank field
-(\texttt{wall\_temperature}, one value per face integration point,
-sized by \texttt{num\_face\_integration\_points}), set
-per part after the mesh is read, so one algorithm serves walls at
+\texttt{build\_face\_elem\_to\_node\_graph(partVec\_)}.  The specified
+temperature is the nodal field \texttt{temperature\_bc}, as in Mare-Nalu,
+set per part after the mesh is read, so one algorithm serves walls at
 different temperatures.
 
 Per face: find the element and the face ordinal from the face-element
@@ -1205,8 +1205,9 @@ q_w = -k\,\frac{\partial T}{\partial x_j}A_j
 \frac{1}{L} = \sum_{\text{face nodes } c}
 \frac{\partial N_c}{\partial x_j}\frac{A_j}{|\mathbf{A}|},
 \]
-with $\sigma = 2$ (Mare-Nalu's penalty factor), $k$ and $T_{\mathrm{bip}}$
-interpolated with the face shape functions, and the gradient term using
+with $\sigma = 2$ (Mare-Nalu's penalty factor), $k$, $T_{\mathrm{bip}}$
+and $T_{w,\mathrm{bip}}$ interpolated from the face nodes with the face
+shape functions, and the gradient term using
 all element nodes.  For a Tet4, $1/L = 1/h$, the inverse distance from
 the face to the opposite node; the expression itself is general.  The
 assembly is
@@ -1255,8 +1256,8 @@ are the nodal fields \texttt{heat\_transfer\_coefficient} and
 convection surfaces, set per part and interpolated to the integration
 points.  Two convection surfaces that meet share the nodes on their common
 edge, so those nodes hold one value of each field, that of the surface set
-last; a face-rank field, as for \texttt{wall\_temperature}, has no such
-overlap.
+last; the same holds for \texttt{temperature\_bc}.  This is accepted: it
+is rare and matches Mare-Nalu.
 
 A specified flux $q_n$ (outward, per unit area), not yet in the code, is
 simpler still: $q_w = q_n|\mathbf{A}|$ does not depend on $T$, so only the
@@ -1343,7 +1344,7 @@ Field & Rank, size & Role \\
 \texttt{thermal\_conductivity} & node, 1 & $k$; initial 1 \\
 \texttt{density} & node, 1 & $\rho$; initial 1 \\
 \texttt{specific\_heat} & node, 1 & $c_p$; initial 2 \\
-\texttt{wall\_temperature} & face, ips per face & $T_w$ per wall part \\
+\texttt{temperature\_bc} & node, 1 & $T_w$ on weak-temperature walls \\
 \texttt{heat\_transfer\_coefficient} & node, 1 & $h_c$ on convection walls \\
 \texttt{reference\_temperature} & node, 1 & $T^{\infty}$ on convection walls \\
 \texttt{linear\_system\_local\_ids} & node, 2 (int) & row and column local ids \\
@@ -1351,7 +1352,7 @@ Field & Rank, size & Role \\
 \end{tabular}
 \end{center}
 A field has one initial value, not one per part, so
-\texttt{wall\_temperature} is set per part with
+\texttt{temperature\_bc} is set per part with
 \texttt{field\_fill<DeviceSpace>} after the mesh is populated.
 
 \subsection{Driver set-up}
@@ -1459,8 +1460,10 @@ The test writes \texttt{heat\_conduction\_solve.exo} for inspection.
 mpirun -np 6 mare -i cvfemHC.i -o cvfemHC.log
 \end{lstlisting}
 \texttt{-i} is required (without it rank 0 prints the usage and the run
-exits with status 1); \texttt{-o} names the log, which otherwise goes to
-standard output.  \texttt{main} initializes MPI
+exits with status 1); \texttt{-o} names the log, which otherwise is the
+input name with its extension replaced by \texttt{.log}
+(\texttt{cvfemHC.i} logs to \texttt{cvfemHC.log}), as in Mare-Nalu.
+\texttt{main} initializes MPI
 (\texttt{stk::parallel\_machine\_init}) and Kokkos, then, inside one
 \texttt{try} block: initializes \texttt{MareXEnv}, parses the input, prints
 the options to the log, constructs the \texttt{Simulation}, calls
@@ -1513,12 +1516,19 @@ host read.
 
 \texttt{MareXEnv::self()} is a process-wide singleton, as Mare-Nalu's
 \texttt{NaluEnv}, initialized once after MPI with the communicator and the
-log file name.  \texttt{marexOutputP0()} returns, on rank 0, the
-\texttt{-o} file (opened by rank 0 only; failure to open it throws) or
-\texttt{std::cout}; on every other rank a stream with no buffer, so
-writes there are dropped and logging costs nothing.  The application
-logs through it; the error path of \texttt{main} also writes to
-\texttt{std::cerr}.
+log file name.  As in Mare-Nalu's \texttt{set\_log\_file\_stream}, the log
+is \texttt{std::cout} itself: \texttt{initialize} points
+\texttt{std::cout} at the log file on rank 0 (opened by rank 0 only;
+failure to open it throws) and at no buffer on every other rank, where
+writes are dropped and logging costs nothing.  Everything written to
+\texttt{std::cout} therefore goes to the log on rank 0, whether it comes
+from MareX or from a library (Belos, STK); \texttt{marexOutputP0()}
+returns \texttt{std::cout}.  The destructor restores \texttt{std::cout}'s
+own buffer before the file closes.  \texttt{std::cerr} is not redirected:
+the error path of \texttt{main} writes to it, and so does Ioss for its
+informational messages (\texttt{Ioss::Utils} writes to \texttt{std::cerr}
+by default, e.g.\ the RCB decomposition line), as in Mare-Nalu.  A
+per-rank log (Mare-Nalu's \texttt{-p}) is not provided.
 
 \section{Input}\label{sec:input}
 
@@ -1603,8 +1613,9 @@ single-key entries; only \texttt{pde\_contributions} (dof to a list of
 terms) \\
 \texttt{boundary\_conditions} (list) &
 \texttt{wall\_boundary\_condition}$\ast$ (a name only),
-\texttt{target\_name}$\ast$, \texttt{wall\_user\_data}$\ast$ (names to
-numbers; their keys give the type, Section~\ref{sec:bc}) \\
+\texttt{target\_name}$\ast$, \texttt{wall\_user\_data} (names to
+numbers; their keys give the type; absent or empty is adiabatic,
+Section~\ref{sec:bc}) \\
 \texttt{output} & \texttt{output\_data\_base\_name}$\ast$,
 \texttt{output\_frequency} (1), \texttt{output\_node\_set} (\texttt{no}
 only), \texttt{output\_variables}$\ast$ (nodal fields) \\
@@ -1770,7 +1781,8 @@ Exodus results database and writes the mesh.
 \item \emph{\texttt{write\_output(time)}} syncs each output field to the
 host, the only host read of the run, and writes one step.
 \end{itemize}
-Face-rank fields such as \texttt{wall\_temperature} are not written.
+Only nodal fields are written; \texttt{temperature\_bc} can be listed
+in \texttt{output\_variables}.
 
 \section{Equation Systems}\label{sec:eqsys}
 
@@ -1920,27 +1932,34 @@ joins the same algorithm.
 \begin{description}
 \item[\texttt{temperature}] Weak wall temperature (penalty, factor 2):
 \texttt{AssembleDiffusionScsPenaltyWallAlg}, a face:element algorithm.
-Data: \texttt{wall\_temperature}, a face-rank field with one value per
-face integration point.
+Data: \texttt{temperature\_bc}, a nodal field interpolated to the face
+integration points.
 \item[\texttt{heat\_transfer\_coefficient}, \texttt{reference\_temperature}]
 Convection $h_c(T - T^{\infty})$: \texttt{AssembleConvectionScsWallAlg},
 a face algorithm.  Data: the nodal fields of the same names.
-\item[(no condition)] Adiabatic: no algorithm and no data.
+\item[(none, or empty)] Adiabatic: zero flux, so no solver algorithm and
+no data.  The wall is still registered, so algorithms that need every
+boundary face (the boundary closure of the nodal gradient) see it.
 \end{description}
-Any other combination of keys throws.  A surface named by no boundary
-condition is adiabatic: its flux is zero, and nothing is assembled.
+Any other combination of keys throws.  Every exposed surface should be
+named by a boundary condition; adiabatic walls are listed explicitly, as
+the regression inputs do for surfaces 3--6.  This is not yet checked: a
+surface named by none gets no flux, which is adiabatic for the solve but
+leaves its control volumes open for a boundary closure.
 
 \paragraph{Per-part data in fields.}  One algorithm serves every
 sideblock of its type, so the data that differs between walls lives in
 fields, set per part with \texttt{field\_fill<DeviceSpace>} after
-populate; a field has one initial value, not one per part.  A face-rank
-field (\texttt{wall\_temperature}) belongs to its faces only; a nodal
-field (\texttt{heat\_transfer\_coefficient},
-\texttt{reference\_temperature}, as in Mare-Nalu) is shared by two
-surfaces that meet on an edge, and holds the value set last.  The size of
-a face-rank field per face is the number of face integration points of
-the sideblock's topology (\texttt{num\_face\_integration\_points}),
-never its node count.
+populate; a field has one initial value, not one per part.  Boundary data
+is nodal (\texttt{temperature\_bc}, \texttt{heat\_transfer\_coefficient},
+\texttt{reference\_temperature}, as in Mare-Nalu) and interpolated to the
+face integration points inside the algorithm.  A nodal field is shared by
+two surfaces that meet on an edge, and holds the value set last; this is
+rare and accepted.  Nodal boundary data also lets the equation system
+choose, at registration, whether a boundary algorithm reads the specified
+value or the solution: for example, a boundary closure of the nodal
+gradient takes \texttt{temperature\_bc} on a weak-temperature wall and
+\texttt{temperature} elsewhere.
 
 \subsection{Future conditions}
 
@@ -2140,10 +2159,14 @@ and compare with a release build.
 only constant properties and initial conditions (other kinds are new
 \texttt{MaterialProperty} and \texttt{InitialCondition} classes, with a
 type key in the input); no restart; \texttt{output\_level} is read but
-not used; face-rank fields are not written to the output.
+not used.
 \item \textbf{Boundary conditions.}  Specified flux, open and symmetry
-conditions (Section~\ref{sec:bc}); a nodal output of
-\texttt{wall\_temperature}.
+conditions (Section~\ref{sec:bc}).  A coverage check: every locally
+owned boundary face must belong to a boundary-condition sideblock.  A boundary gradient that takes
+\texttt{temperature\_bc} on some walls and \texttt{temperature} on others
+needs separate algorithms: the field \texttt{AlgorithmDriver} keeps one
+algorithm per type and class, so a later registration with another field
+only adds its part.
 \item \textbf{Coupled systems.}  A container of segregated systems (low
 Mach) and transfers between realms (Section~\ref{sec:eqsys}).
 \end{enumerate}

@@ -248,8 +248,8 @@ void parse_solution_options(const YAML::Node& node, RealmOptions& realm)
   }
 }
 
-// The value of wall_boundary_condition is a name, as in Mare-Nalu; the type
-// follows from the user data.
+// The value of wall_boundary_condition is only a name; the type follows from
+// the user data.
 WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
 {
   const std::string where = "boundary_conditions";
@@ -259,7 +259,10 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
   WallBoundaryConditionOptions options;
   options.name = required<std::string>(node, "wall_boundary_condition", where);
   options.targetNames = target_names(node, where);
-  options.userData = numbers(node["wall_user_data"], where);
+  // No wall_user_data, or an empty one, is an adiabatic wall.
+  if (node["wall_user_data"] && node["wall_user_data"].size() > 0) {
+    options.userData = numbers(node["wall_user_data"], where);
+  }
 
   const std::set<std::string> keys = [&] {
     std::set<std::string> k;
@@ -269,7 +272,10 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
     return k;
   }();
 
-  if (keys == std::set<std::string>{"temperature"}) {
+  if (keys.empty()) {
+    options.type = "adiabatic";
+  }
+  else if (keys == std::set<std::string>{"temperature"}) {
     options.type = "temperature";
   }
   else if (keys == std::set<std::string>{"heat_transfer_coefficient",
@@ -278,7 +284,7 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
   }
   else {
     input_error(node["wall_user_data"], where,
-                "wall_user_data must be 'temperature', or "
+                "wall_user_data must be empty (adiabatic), 'temperature', or "
                 "'heat_transfer_coefficient' and 'reference_temperature'");
   }
   return options;

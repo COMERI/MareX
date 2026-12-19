@@ -10,9 +10,13 @@
 
 namespace mare{
 
+// WALL: specified-value walls (weak temperature); WALL_HF: heat-flux walls
+// (convection, adiabatic). Separate types give separate algorithms, e.g. a
+// gradient closure reading temperature_bc or temperature.
 enum AlgorithmType{
   INTERIOR  = 0,
-  WALL      = 1
+  WALL      = 1,
+  WALL_HF   = 2
 };
 
 } // namespace mare

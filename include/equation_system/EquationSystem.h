@@ -110,6 +110,12 @@ protected:
 
   double timeSolve_ = 0.0;
 
+  // Wall time (s) of work around the solve, e.g. nodal gradients.
+  double timeMisc_ = 0.0;
+
+  // Called by solve_and_update after each solution += increment.
+  virtual void post_update() {}
+
   // The solution and increment fields of the dof; declares <dofName>_local_ids
   // (row and column local ids) on the parts.
   void register_solution(

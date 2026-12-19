@@ -81,6 +81,8 @@ public:
 
   stk::mesh::Field<double>& coordinates();
 
+  stk::mesh::Field<double>& dual_nodal_volume() { return *dualNodalVolume_; }
+
 private:
 
   stk::ParallelMachine comm_;

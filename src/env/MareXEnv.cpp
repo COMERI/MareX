@@ -28,22 +28,30 @@ MareXEnv::initialize(
   rank_ = stk::parallel_machine_rank(comm);
   size_ = stk::parallel_machine_size(comm);
 
-  // Only rank 0 opens the log.
-  if (rank_ == 0 && !logFileName.empty()) {
-    logFile_.open(logFileName);
-    if (!logFile_) {
+  // std::cout is the log: the file on rank 0, dropped elsewhere.
+  stdoutBuffer_ = std::cout.rdbuf();
+  if (rank_ == 0) {
+    if (logBuffer_.open(logFileName, std::ios::out) == nullptr) {
       throw std::runtime_error("MareXEnv: cannot open log file " + logFileName);
     }
+    std::cout.rdbuf(&logBuffer_);
+  }
+  else {
+    std::cout.rdbuf(nullptr);
+  }
+}
+
+MareXEnv::~MareXEnv()
+{
+  if (stdoutBuffer_ != nullptr) {
+    std::cout.rdbuf(stdoutBuffer_);
   }
 }
 
 std::ostream&
 MareXEnv::marexOutputP0()
 {
-  if (rank_ != 0) {
-    return nullStream_;
-  }
-  return logFile_.is_open() ? static_cast<std::ostream&>(logFile_) : std::cout;
+  return std::cout;
 }
 
 } // namespace mare

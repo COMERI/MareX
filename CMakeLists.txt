@@ -75,6 +75,8 @@ set(APP_SOURCES
     src/algorithm/AlgorithmDriver.cpp
     src/algorithm/SolverAlgDriver.cpp
     src/gradient/ComputeNodalVolumeScvElemAlg.cpp
+    src/gradient/ComputeNodalGradScalarScsElemAlg.cpp
+    src/gradient/ComputeNodalGradScalarScsBoundaryAlg.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
     src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
