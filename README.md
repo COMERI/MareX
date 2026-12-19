@@ -1,0 +1,23 @@
+![MareX logo](logo/MareX-logo-black.png "Feel free to use this logo; co-designed by SRDomino")
+
+MareX is a device-resident CVFEM prototype on STK, Kokkos and Tpetra; a path-forward for Mare-Nalu.
+
+### Referencing MareX
+When disseminating technical work that includes MareX simulations, please reference the following original Nalu citation:
+
+	Domino, S. "Sierra Low Mach Module: Nalu Theory Manual 1.0", SAND2015-3107W, Sandia National Laboratories Unclassified Unlimited Release (UUR), 2015. https://github.com/NaluCFD/NaluDoc
+	
+### MareX Documentation
+
+The MareX documentation design files are found under the design_documents directory.
+
+### Building MareX
+
+Detailed build instructions for MareX are a [WIP]. The [Nalu Documentation](https://nalu.readthedocs.io/en/latest/) represent a good first step towards building this code. MareX requires Trilinos (STK, Kokkos, Tpetra, Belos, Ifpack2), MPI, C++20 and yaml-cpp 0.9.0; see build/do-configMare_nightly_release
+
+### Nightly Testing Status
+
+Nightly testing results are a WIP.
+
+### Help and Questions
+Projects that are using MareX should use the formal github issue tracking for any questions or help. Issues are addressed by the MareX user/developer community subject to availability.
