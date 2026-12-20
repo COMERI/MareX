@@ -8,7 +8,7 @@
 #include "property/ConstantMaterialProperty.h"
 
 #include <stk_mesh/base/FieldState.hpp>
-#include <stk_mesh/base/NgpFieldBLAS.hpp>
+#include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/Selector.hpp>
 
 #include <stdexcept>
