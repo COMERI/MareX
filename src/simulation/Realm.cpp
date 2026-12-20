@@ -19,7 +19,6 @@
 #include <Kokkos_Core.hpp>
 
 #include <stk_mesh/base/FieldBLAS.hpp>
-#include <stk_mesh/base/NgpFieldBLAS.hpp>
 
 #include <map>
 #include <stdexcept>

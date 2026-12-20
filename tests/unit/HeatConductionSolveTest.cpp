@@ -30,7 +30,6 @@
 #include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/FieldParallel.hpp>
 #include <stk_mesh/base/MetaData.hpp>
-#include <stk_mesh/base/NgpFieldBLAS.hpp>
 #include <stk_mesh/base/Selector.hpp>
 
 #include <stk_util/parallel/Parallel.hpp>

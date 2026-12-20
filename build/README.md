@@ -14,7 +14,7 @@ MareX needs MPI, a C++20 compiler, BLAS/LAPACK, Trilinos (STK, Kokkos, Tpetra, B
 | Parallel-NetCDF | 1.13.0 | |
 | NetCDF-C | 4.9.3 | with HDF5 and PnetCDF |
 | yaml-cpp | 0.9.0 | tag `yaml-cpp-0.9.0` |
-| Trilinos | develop (18.1.0-dev) | tested at commit `9ffda9d3c3f`, 2025-11-25 |
+| Trilinos | develop (18.1.0-dev) | testing started at commit `d9f16d308d4`, 2026-12-18; earlier versions are not supported |
 
 Platform: macOS on Apple silicon with Apple clang. Trilinos requires C++20.
 
@@ -128,7 +128,7 @@ make install
 cd $build_dir
 git clone https://github.com/trilinos/Trilinos.git
 cd Trilinos
-git checkout develop        # tested at 9ffda9d3c3f
+git checkout develop        # testing started at d9f16d308d4
 mkdir build
 cd build
 ```

@@ -22,7 +22,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <stk_io/IossBridge.hpp>
-#include <stk_mesh/base/NgpFieldBLAS.hpp>
+#include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/Selector.hpp>
 
 #include <stdexcept>

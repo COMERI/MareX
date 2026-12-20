@@ -16,7 +16,7 @@
 #include <stk_mesh/base/NgpMesh.hpp>
 #include <stk_mesh/base/NgpParallelComm.hpp>
 #include <stk_mesh/base/NgpTypes.hpp>
-#include <stk_mesh/base/NgpFieldBLAS.hpp>
+#include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/GetNgpMesh.hpp>
 
 namespace
