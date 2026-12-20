@@ -7,8 +7,9 @@ MareX needs MPI, a C++20 compiler, BLAS/LAPACK, Trilinos (STK, Kokkos, Tpetra, B
 | Package | Version | Notes |
 |---|---|---|
 | CMake | 3.31.10 | built from source; used for yaml-cpp, Trilinos and MareX |
-| Open MPI | 5.0.8 | Homebrew (`mpicc`, `mpicxx`, `mpif90`) |
-| BLAS/LAPACK | Homebrew `lapack` | |
+| C++ compiler | Apple clang 21.0.0; GCC 14.3.0 | macOS; Ubuntu Linux |
+| Open MPI | 5.0.8; 4.1.2 | macOS (Homebrew: `mpicc`, `mpicxx`, `mpif90`); Ubuntu Linux |
+| BLAS/LAPACK | Homebrew `lapack`; system reference BLAS/LAPACK | macOS; Ubuntu Linux (`/usr/lib/x86_64-linux-gnu/libblas.so.3`, `liblapack.so.3`) |
 | zlib | 1.3.1 | |
 | HDF5 | 1.13.0 | parallel |
 | Parallel-NetCDF | 1.13.0 | |
@@ -16,7 +17,7 @@ MareX needs MPI, a C++20 compiler, BLAS/LAPACK, Trilinos (STK, Kokkos, Tpetra, B
 | yaml-cpp | 0.9.0 | tag `yaml-cpp-0.9.0` |
 | Trilinos | develop (18.1.0-dev) | testing started at commit `d9f16d308d4`, 2026-12-18; earlier versions are not supported |
 
-Platform: macOS on Apple silicon with Apple clang. Trilinos requires C++20.
+Platforms: macOS on Apple silicon with Apple clang 21.0.0, and Ubuntu Linux with GCC 14.3.0 (the whole stack built with each). Trilinos requires C++20.
 
 ## Layout
 
