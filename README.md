@@ -2,6 +2,8 @@
 
 MareX is a device-resident CVFEM prototype on STK, Kokkos and Tpetra; a path-forward for Mare-Nalu. Claude-enabled.
 
+MareX keeps Mare-Nalu's best ideas: equation systems owning their linear systems, algorithms keyed by type and topology, and nodal boundary data. It makes them leaner and stricter: device-resident from the start, with explicit sync rules, CRTP topology dispatch from a single list, strict input parsing, and one class per variant instead of switches in kernels. That makes it much easier to reason about and verify. At present, MareX is focused on Tet4 and Tet10 support -- possibly allowing for Wedge support for a hybrid mesh construct. Likely, two-dimensional will not be supported and even standard Hex and Pyramid is a stretch.
+
 ### Referencing MareX
 When disseminating technical work that includes MareX simulations, please reference the following original Nalu citation:
 
