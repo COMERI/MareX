@@ -74,6 +74,7 @@ void assemble_element_diffusion(
   typename Element::AreaVecView areaVec(
     ptr,
     Element::numScsIp,
+    Element::numIpInterfaces,
     Element::spatialDim);
 
   ptr += areaVecBytes / sizeof(double);

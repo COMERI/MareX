@@ -7,6 +7,13 @@
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{decorations.pathreplacing,shapes.misc}
+
+\definecolor{acc}{HTML}{E0115F}
+\definecolor{cvc}{HTML}{DFE6F5}
+\definecolor{ink}{HTML}{0B1F4B}
+\tikzset{cv/.style={fill=cvc},vcv/.style={fill=ink!28},mcv/.style={fill=cvc},dual/.style={gray,dashed,thick},nd/.style={draw,thick,fill=white,minimum size=7pt,inner sep=0pt},ip/.style={cross out,draw,thick,minimum size=5pt,inner sep=0pt},ipH/.style={cross out,draw=acc,line width=1.6pt,minimum size=7pt,inner sep=0pt},lab/.style={gray,font=\footnotesize},acc/.style={color=acc}}
 
 \geometry{margin=1in}
 
@@ -216,14 +223,15 @@ which expands the lists of supported topologies in
 \texttt{element/TopologyTraits.h}.  An algorithm is one of three kinds:
 
 \begin{center}
+\small
 \begin{tabular}{llll}
 \toprule
-Kind & \texttt{execute()} & Launcher & Today \\
+Kind & \texttt{execute()} & Launcher & Supported \\
 \midrule
-element & \texttt{dispatch\_element()} & \texttt{execute\_element<T>} & Tet4 \\
-face & \texttt{dispatch\_face()} & \texttt{execute\_face<T>} & Tri3 \\
+element & \texttt{dispatch\_element()} & \texttt{execute\_element<T>} & Tet4, Tet10 \\
+face & \texttt{dispatch\_face()} & \texttt{execute\_face<T>} & Tri3, Tri6 \\
 face:element & \texttt{dispatch\_face\_element()} &
-\texttt{execute\_face\_element<F, E>} & Tri3:Tet4 \\
+\texttt{execute\_face\_element<F, E>} & Tri3:Tet4, Tri6:Tet10 \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -251,10 +259,12 @@ must share one pair.  On the first call the dispatch throws if an entity of
 the parts has an unsupported topology or if the parts mix pairs.
 
 \paragraph{Traits.}  The element classes of each topology are named in
-\texttt{element/TopologyTraits.h}: \texttt{Tet4Traits::Scs}
-(\texttt{Tet4SCSElement}), \texttt{Tet4Traits::Scv}
-(\texttt{Tet4SCVElement}), \texttt{Tri3Traits::Scs}
-(\texttt{Tri3SCSElement}).  One topology has different classes for SCS and
+\texttt{element/TopologyTraits.h}.  \texttt{Tet4Traits} and
+\texttt{Tet10Traits} name an SCS and an SCV class (\texttt{Tet4Traits::Scs}
+is \texttt{Tet4SCSElement}, \texttt{Tet10Traits::Scv} is
+\texttt{Tet10SCVElement}); \texttt{Tri3Traits} and \texttt{Tri6Traits}
+name an SCS class (\texttt{Tri3SCSElement}, \texttt{Tri6SCSElement}).
+One topology has different classes for SCS and
 SCV algorithms, so the dispatch passes traits and each launcher picks its
 class:
 \begin{lstlisting}
@@ -268,10 +278,11 @@ void execute_element(const Selector& s) {
 \paragraph{Topology lists.}  \texttt{TopologyTraits.h} is the only place
 the supported topologies are listed:
 \begin{lstlisting}
-using SupportedElements     = TopologyList<Tet4Traits>;
-using SupportedFaces        = TopologyList<Tri3Traits>;
+using SupportedElements     = TopologyList<Tet4Traits, Tet10Traits>;
+using SupportedFaces        = TopologyList<Tri3Traits, Tri6Traits>;
 using SupportedFaceElements =
-  TopologyList<FaceElementPair<Tri3Traits, Tet4Traits>>;
+  TopologyList<FaceElementPair<Tri3Traits, Tet4Traits>,
+               FaceElementPair<Tri6Traits, Tet10Traits>>;
 \end{lstlisting}
 The dispatch expands them, and host queries search them: field sizes
 that depend on the element class come from the class, not the node count.
@@ -362,6 +373,9 @@ them twice.
 
 \section{Element Classes}\label{sec:elements}
 
+This section covers the linear classes; Tet10 and Tri6 are in
+Section~\ref{sec:quadratic}.
+
 \subsection{Tet4 SCV}
 
 Element operations live in the element class; SCV and SCS classes are
@@ -371,8 +385,9 @@ separate.  \texttt{Tet4SCVElement} provides
 \item \texttt{grad\_op(coordinates, dndx)}: shape-function derivatives at
 the SCV integration points;
 \item \texttt{determinant(coordinates, scvVolume)}: SCV volumes;
-\item \texttt{ip\_node(ip)}: the node that owns SCV integration point
-\texttt{ip};
+\item \texttt{ip\_node(ip, s)}: the node of volume $s$ fed by SCV
+integration point \texttt{ip} (for Tet4 \texttt{numIpVolumes} $=1$ and it
+is the node that owns \texttt{ip});
 \item \texttt{shape\_fcn(shapeFcn)} and \texttt{ip\_location(ip, dim)}:
 shape functions at the reference SCV points; and
 \item the view types \texttt{CoordinatesView}, \texttt{DndxView},
@@ -389,8 +404,9 @@ Six SCS integration points, one per element edge, each on the
 quadrilateral facet joining the edge midpoint, two face centroids and the
 element centroid.  The class provides \texttt{determinant} (area vectors),
 \texttt{shape\_fcn} (shape functions at the reference SCS points),
-\texttt{lrscv(ip, 0|1)} and \texttt{grad\_op} (used by the linear-system
-algorithms).
+\texttt{lrscv(ip, s, 0|1)} (left and right node of interface $s$ of
+\texttt{ip}; \texttt{numIpInterfaces} $=1$) and \texttt{grad\_op} (used by
+the linear-system algorithms).
 
 \subsection{Tri3 SCS}
 
@@ -398,7 +414,8 @@ The boundary face is divided into three sub-faces, one per node, each the
 quadrilateral joining the node, its two edge midpoints and the face
 centroid.  Each has one integration point and one third of the face's
 outward area vector.  The class provides \texttt{determinant},
-\texttt{shape\_fcn} and \texttt{ip\_node}.  It operates on the face's own
+\texttt{shape\_fcn}, \texttt{ip\_node(ip, s)} and \texttt{area\_sign(ip,
+s)} (always 1).  It operates on the face's own
 nodes; it does not need its parent element.
 
 \subsection{Face operations}\label{sec:faceops}
@@ -409,8 +426,8 @@ all evaluated through the isoparametric map so that Hex8 and Wedge6 can
 follow (no shortcut relies on the constant Tet4 gradient):
 \begin{itemize}
 \item \texttt{side\_node\_ordinal(face, faceNode)} (the STK side table);
-\item \texttt{face\_ip\_node<F>(face, ip)}: the element node nearest a
-face integration point;
+\item \texttt{face\_ip\_node<F>(face, ip, s)}: the element node of face
+sub-area $s$ fed by face integration point \texttt{ip};
 \item \texttt{face\_ip\_locations<F>(face, loc)}: the face integration
 points mapped into the element's reference coordinates;
 \item \texttt{shape\_fcn\_derivatives}, \texttt{grad\_op\_at}: the
@@ -421,6 +438,340 @@ function gradients at every face integration point;
 \end{itemize}
 Face nodes are assumed to be in element side order (permutation 0), as
 Mare-Nalu assumes; this was verified on the test mesh.
+
+\section{Quadratic Elements and Shared Points}\label{sec:quadratic}
+
+\subsection{Interface}
+
+An integration point may feed more than one control-volume interface or
+volume.  Each SCS class sets \texttt{numIpInterfaces} and each SCV class
+\texttt{numIpVolumes}; the geometry views carry the extra index:
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+SCS & \texttt{areaVec(ip, s, j)}, \texttt{lrscv(ip, s, 0|1)},
+\texttt{s < numIpInterfaces} \\
+SCV & \texttt{scvVolume(ip, s)}, \texttt{ip\_node(ip, s)},
+\texttt{s < numIpVolumes} \\
+Face & \texttt{areaVec(ip, s, j)}, \texttt{ip\_node(ip, s)},
+\texttt{area\_sign(ip, s)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Quantities that depend on the point only (shape functions, $\partial
+N/\partial x$, interpolated properties) are evaluated once per
+\texttt{ip}; the inner $s$ loop adds the interface or volume
+contributions.  Tet4 and Tri3 have both counts equal to 1, so the loops
+run once and their results are bit for bit those of the single-index
+form.  The diffusion helper is
+\begin{lstlisting}
+kIp = sum_ic shapeFcn(ip, ic) k[ic]
+for s < numIpInterfaces:
+  il = lrscv(ip, s, 0); ir = lrscv(ip, s, 1)
+  for ic: lhsfacDiff = -kIp sum_j dndx(ip, ic, j) areaVec(ip, s, j)
+          qDiff += lhsfacDiff T[ic]
+          lhs(il, ic) += lhsfacDiff; lhs(ir, ic) -= lhsfacDiff
+  rhs[il] -= qDiff; rhs[ir] += qDiff
+\end{lstlisting}
+and the time helper loops $s$ with \texttt{nn = ip\_node(ip, s)} and
+\texttt{scvVolume(ip, s)}.  An advection helper follows the diffusion one
+with $\dot m(ip, s) = \rho u_j\,\mathtt{areaVec}(ip, s, j)$.
+
+\subsection{Two rules}
+
+\emph{2$\times$2 per face} (or per volume) places Gauss points on every
+dual face (sub-volume); each point feeds its own face (volume), so the
+counts are 1.  \emph{Shared points} place one set of points in the
+element and let each feed every face (volume) through a reference
+weight:
+\begin{gather*}
+\mathbf{A}(ip, s) = w(ip, s)\,\mathrm{cof}\,J(ip)\,\mathbf{A}_{\mathrm{ref}}(s),
+\qquad
+w(ip, s) = \frac{1}{|A_{\mathrm{ref}}(s)|}\int_{s} N_{ip}\,dA_{\mathrm{ref}},
+\\
+V(ip, s) = W(s, ip)\,\det J(ip),
+\qquad
+W(s, ip) = \int_{s} N_{ip}\,dV_{\mathrm{ref}},
+\end{gather*}
+with $\mathrm{cof}\,J = \det J\,J^{-T}$.  The points are the nodes, so
+the shape-function table is the identity.  On an affine element the
+weights integrate any flux or volume integrand that is quadratic or
+lower exactly (a constant-$k$ flux of a quadratic $T$ is linear).  The
+weights can be negative.
+
+Figure~\ref{fig:quad9scs} shows the two rules on a Quad9 SCS and
+Figure~\ref{fig:scv} on the Quad9 and Tri6 SCV.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries 2$\times$2 per face}\\[2pt]
+\input{figures/quad9ScsPerFace.tex}\\[2pt]
+{\small 24 SCS ips; one segment of $\xi=-c$, its 2 points and its
+pair.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Shared points}\\[2pt]
+\input{figures/quad9ScsShared.tex}\\[2pt]
+{\small 12 SCS ips; one ip on $\xi=-c$ feeds the three segments of its
+line with $w(ip,s)$.}
+\end{minipage}
+\caption{Quad9 SCS (reference element, dual lines at $\pm1/\sqrt3$).}
+\label{fig:quad9scs}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Quad9, 2$\times$2 per volume}\\[2pt]
+\input{figures/quad9ScvPerVolume.tex}\\[2pt]
+{\small 36 ips; control volume of node 3 and its 4 ips.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Quad9, shared points}\\[2pt]
+\input{figures/quad9ScvShared.tex}\\[2pt]
+{\small 9 ips; the ip at node 3 feeds every control volume.}
+\end{minipage}
+
+\bigskip
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Tri6, 2$\times$2 per volume}\\[2pt]
+\input{figures/tri6ScvPerVolume.tex}\\[2pt]
+{\small 33 ips; control volume of node 5 and its 7 ips.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Tri6, shared points}\\[2pt]
+\input{figures/tri6ScvShared.tex}\\[2pt]
+{\small 6 ips; the ip at node 3 feeds every control volume.}
+\end{minipage}
+\caption{SCV rules: each 2$\times$2 ip adds to its own node; each shared
+ip adds to every control volume with $W(s, ip)$.}
+\label{fig:scv}
+\end{figure}
+
+\subsection{Dual mesh: QFVS-2}
+
+The Tet10 and Tri6 control volumes are the quadratic dual mesh QFVS-2 of
+P.~Yang, X.~Wang and Y.~Li, \emph{Construction and analysis of the
+quadratic finite volume methods on tetrahedral meshes},
+arXiv:2205.12068 (2022), accepted in \emph{Science China Mathematics},
+which satisfies both their surface and volume orthogonality
+conditions: $\alpha = \tfrac12-\tfrac{\sqrt3}{6}\approx0.2113$ along the
+edges, $\beta\approx0.2366$ along the face medians, $\gamma\approx0.0529$
+toward the centroid of the opposite face.  Figure~\ref{fig:tri6dual} shows the face
+partition (the Tri6 dual mesh) and the three schemes of the paper.
+
+\begin{figure}[htbp]
+\centering
+\input{figures/tri6DualMesh.tex}
+
+\medskip
+{\small $P^{\alpha}_{i,j}$ lies on edge $P_iP_j$ at fraction $\alpha$;
+$P^{\beta}_{i,jk}$ on the median $P_iM_{jk}$ at fraction $\beta$; $Q$ is
+the centroid.  The vertex volume of $P_1$ is 5.0\% of the triangle, the
+midpoint volume of $M_{12}$ 28.3\%.  Nodes $P_1,P_2,P_3$ = 0, 1, 2;
+$M_{12},M_{23},M_{13}$ = 3, 4, 5.}
+
+\bigskip
+\input{figures/tri6DualSchemes.tex}
+\caption{Tri6 dual mesh (QFVS-2 face partition) and the paper's three
+schemes (vertex volumes shaded).}
+\label{fig:tri6dual}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries 2$\times$2 per face}\\[2pt]
+\input{figures/tri6ScsPerFace.tex}\\[2pt]
+{\small 18 SCS ips; one segment between control volumes 3 and 5.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+{\bfseries Shared points}\\[2pt]
+\input{figures/tri6ScsShared.tex}\\[2pt]
+{\small 6 SCS ips (the nodes); node 3 feeds all 9 segments.}
+\end{minipage}
+\caption{Two-dimensional Tri6 SCS, the analogue of the Tet10 SCS.}
+\label{fig:tri6scs}
+\end{figure}
+
+\subsection{Choice and footprint}
+
+Per element, the doubles needed when every ip is stored at once (SCS:
+\texttt{dndx\_scs} + \texttt{areaVec} + \texttt{mdot}; SCV:
+\texttt{dndx\_scv} + \texttt{scvVolume}; FEM: one \texttt{dndx} and
+weight set):
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Element & FEM & SCS 2$\times$2 & SCS shared & SCV 2$\times$2 & SCV shared \\
+\midrule
+Tri6  & 78   & 270   & 234  & 429   & 108 \\
+Quad9 & 171  & 504   & 324  & 684   & 243 \\
+Tet10 & 496  & 4080  & 1740 & 11904 & 400 \\
+Hex27 & 2214 & 18360 & 6318 & 17712 & 2916 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{center}
+\fcolorbox{acc}{acc!8}{\begin{minipage}{0.92\textwidth}
+{\centering\bfseries\color{acc} Tried first\par}\smallskip
+\textbf{Quadratic elements (Tri6, Quad9, Tet10, Hex27): shared points
+for the SCS and the SCV.  Tet10 is implemented first.  Integration-point
+quantities are recomputed per ip, not stored.}
+\end{minipage}}
+\end{center}
+Shared points have the smallest footprint on every element; on a GPU
+per-thread scratch limits occupancy.  The cost is more lhs updates (each
+(ip, $s$) pair updates rows $i_l$ and $i_r$; Tet10 7200 against 2400),
+which are local adds into a per-thread array.  Both rules run through the
+same helpers, so the alternative is a timing, not a rewrite.
+
+\subsection{Tet10 and Tri6 classes}
+
+\texttt{Tet10SCSElement}: 10 ips (the nodes), 36 interfaces (24
+triangles between a vertex and an edge volume, 12 quadrilaterals between
+two edge volumes, all planar in reference space), tables
+\texttt{areaRef[36][3]}, \texttt{weight[10][36]} and
+\texttt{lrscvMap[36][2]}; \texttt{determinant} evaluates $\mathrm{cof}\,J$
+at each node (\texttt{jacobian\_3d}, \texttt{cofactor\_3d} in
+\texttt{GeometryFunctions.h}).  \texttt{Tet10SCVElement}: 10 ips, 10
+volumes (vertex volume 0.264\% of $|K|$, edge volume 16.49\%),
+\texttt{weight[10][10]}, \texttt{ip\_node(ip, s)} $= s$.
+\texttt{Tri6SCSElement}: 6 ips, 6 sub-faces (one per node), weights
+$W_2(ip,s)$ and \texttt{area\_sign}; the face area vector is
+$W_2(ip,s)\,(\mathbf{x}_\xi\times\mathbf{x}_\eta)(ip)$.  A negative weight
+reverses the area vector, so face algorithms that need a magnitude
+(convection, the penalty) use $|\mathbf{A}|\,\mathtt{area\_sign}(ip,s)$.
+The tables are generated by
+\texttt{tools/element\_tables/generate\_tet10\_tables.cpp}
+(Section~\ref{sec:qfvstables}) and checked by
+\texttt{cvfem\_element\_geometry} (volume sum, closure, exactness).  Topologies: \texttt{SupportedElements<Tet4, Tet10>},
+\texttt{SupportedFaces<Tri3, Tri6>}, face:element pairs Tri3:Tet4 and
+Tri6:Tet10; STK numbering (TET\_10 edges 4 = 0--1, 5 = 1--2, 6 = 2--0,
+7 = 0--3, 8 = 1--3, 9 = 2--3).
+
+With the ips at the nodes, \texttt{shifted\_shape\_fcn} equals
+\texttt{shape\_fcn}: \texttt{lumped\_time} on Tet10 is the consistent
+mass.  The rule is exact on affine elements; on curved Tet10 it is
+approximate (the weights are reference constants).
+
+\subsection{Computing the QFVS-2 tables}\label{sec:qfvstables}
+
+The tables in \texttt{Tet10SCSElement.h}, \texttt{Tet10SCVElement.h} and
+\texttt{Tri6SCSElement.h} are written by
+\texttt{tools/element\_tables/generate\_tet10\_tables.cpp}, a standalone
+C++ program (standard library only); each table carries a ``do not edit
+by hand'' comment.  It rebuilds the three headers from its own templates:
+\begin{lstlisting}
+c++ -std=c++20 -O2 -o generate_tet10_tables tools/element_tables/generate_tet10_tables.cpp
+./generate_tet10_tables [output directory]   # default include/element
+\end{lstlisting}
+Everything is built in the reference tetrahedron, vertices
+$P_0 = (0,0,0)$, $P_1 = (1,0,0)$, $P_2 = (0,1,0)$, $P_3 = (0,0,1)$, edge
+nodes $4 = 0$--$1$, $5 = 1$--$2$, $6 = 2$--$0$, $7 = 0$--$3$, $8 =
+1$--$3$, $9 = 2$--$3$.
+
+\paragraph{Parameters.}
+\[
+\alpha = \tfrac12 - \tfrac{\sqrt3}{6},\qquad
+c = 1 - \tfrac{2\alpha}{3},\quad \beta = c - \sqrt{c^2 - \tfrac{2}{27\alpha}},
+\]
+and $\gamma$ is the smaller root of
+$\alpha\beta\gamma\left(-1 + \tfrac{\alpha}{2} + \tfrac{3\beta}{8} +
+\tfrac{\gamma}{3}\right) + \tfrac{1}{480} = 0$:
+$\alpha = 0.2113248654051871$, $\beta = 0.23657413208943787$, $\gamma =
+0.05288319677957726$.
+
+\paragraph{Points.}  With $M_{jk}$ the midpoint of edge $jk$, $F_{ijk}$
+the centroid of face $ijk$, $F_i$ the centroid of the face opposite $P_i$
+and $Q$ the element centroid:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Point & Definition & Code \\
+\midrule
+edge point $P^\alpha_{i,j}$ & $P_i + \alpha(P_j - P_i)$ & \texttt{edge\_point(i, j)} \\
+median point $P^\beta_{i,jk}$ & $P_i + \beta(M_{jk} - P_i)$ & \texttt{median\_point(i, j, k)} \\
+vertex point $Q^\gamma_i$ & $P_i + \gamma(F_i - P_i)$ & \texttt{vertex\_point(i)} \\
+face centroid $F_{ijk}$ & $(P_i + P_j + P_k)/3$ & \texttt{face\_centroid(i, j, k)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+On a face these are the points of Figure~\ref{fig:tri6dual}.
+
+\paragraph{Control volumes.}  The vertex volume of $P_i$ is 6 sub-tets
+$(P_i, P^\alpha_{i,e}, P^\beta_{i,pq}, Q^\gamma_i)$, for each pair $p<q$
+of the other vertices and $e \in \{p, q\}$.  The edge volume of $ij$ is
+the cone from $M_{ij}$ over 12 triangles: for $(s,t) = (i,j)$ and $(j,i)$
+and each other vertex $r$, $(Q^\gamma_s, P^\alpha_{s,t},
+P^\beta_{s,tr})$, $(Q^\gamma_s, P^\beta_{s,tr}, F_{ijr})$ and
+$(Q^\gamma_s, F_{ijr}, Q)$.  The vertex volume holds 0.264\% of the
+element and the edge volume 16.49\%.
+
+\paragraph{Interfaces.}  Interfaces 0--23 are the triangles
+$(P^\alpha_{s,t}, P^\beta_{s,tr}, Q^\gamma_s)$ between the vertex volume
+$s$ and the edge volume $st$ (for $s$, then $t \neq s$, then $r \notin
+\{s,t\}$); interfaces 24--35 are the quadrilaterals $(Q^\gamma_s,
+P^\beta_{s,tr}, F_{str}, Q)$ between the edge volumes $st$ and $sr$ (for
+$s$, then pairs $t<r$), split into two triangles.  Every interface is
+planar in reference space (the quadrilateral lies in the plane of $P_s$,
+$M_{tr}$ and $Q$).  \texttt{lrscvMap} lists the left and right node of
+each.
+
+\paragraph{Tables.}  For quadratic shape functions $N_{ip}$:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Table & Entry & Used as \\
+\midrule
+SCV \texttt{weight[s][ip]} & $W(s,ip) = \int_{V_s} N_{ip}\,dV$ &
+$\texttt{scvVolume}(ip,s) = W(s,ip)\det J(ip)$ \\
+SCS \texttt{areaRef[s]} & $\mathbf{A}_{\rm ref}(s) = \sum \tfrac12 (b-a)\times(c-a)$ &
+$\texttt{areaVec}(ip,s) = w(ip,s)\,\mathrm{cof}\,J(ip)\,\mathbf{A}_{\rm ref}(s)$ \\
+SCS \texttt{weight[ip][s]} & $w(ip,s) = \int_s N_{ip}\,dA \,/\, |\mathbf{A}_{\rm ref}(s)|$ & \\
+Tri6 \texttt{weight[ip][s]} & $W_2(ip,s) = \int_s N_{ip}\,dA$ &
+$\texttt{areaVec}(ip,s) = W_2(ip,s)\,(\mathbf{x}_\xi\times\mathbf{x}_\eta)(ip)$ \\
+Tri6 \texttt{sign[ip][s]} & $\mathrm{sign}\,W_2(ip,s)$ & \texttt{area\_sign} \\
+\bottomrule
+\end{tabular}
+\end{center}
+$\mathbf{A}_{\rm ref}(s)$ sums over the triangles of interface $s$ and
+points from the left toward the right node.  The Tri6 sub-faces are the
+quadrilateral $(P_i, P^\alpha_{i,j}, P^\beta_{i,jk}, P^\alpha_{i,k})$ of a
+vertex and the pentagon $(P^\alpha_{i,j}, P^\alpha_{j,i},
+P^\beta_{j,ik}, F, P^\beta_{i,jk})$ of an edge node, in the reference
+triangle.  Each table is a rule: interpolate the integrand with the
+shape functions, $f \approx \sum_{ip} f(\mathbf{x}_{ip}) N_{ip}$, and
+integrate exactly over the piece, so $\int_s f \approx \sum_{ip}
+f(\mathbf{x}_{ip}) \int_s N_{ip}$.  On a straight-sided element $J$ is
+constant and the rule is exact for an integrand (or flux) of degree 2.
+Each column of $w$ sums to 1 and each row of $W$ to its volume
+($\sum_{ip} N_{ip} = 1$); individual entries can be negative, since a
+vertex shape function is negative over part of the element.
+
+\paragraph{Integration and precision.}  The pieces are cut into
+sub-tets and sub-triangles, and $N_{ip}$ (degree 2) is integrated exactly
+on each by degree-2 rules: four points $a = (5+3\sqrt5)/20$, $b =
+(5-\sqrt5)/20$ on a tetrahedron, three points $(\tfrac23, \tfrac16,
+\tfrac16)$ on a triangle.  All arithmetic is double-double (about 32
+digits), so the cancellation in the sums does not reach the result; every
+written entry is the double nearest the exact value (checked against an
+independent 40-digit computation) and is printed with 17 significant
+digits, which round-trips a double (the generator checks each entry).
+
+\paragraph{Checks.}  The generator stops unless the volumes sum to the
+element ($\tfrac16$), every column of $w$ sums to 1, every interface is
+planar and oriented from left to right, every control volume is closed
+(its interface and boundary area vectors sum to zero), the divergence
+theorem holds on every control volume for a quadratic field through the
+shared-point rule, and the Tri6 weights sum to the triangle
+($\tfrac12$).  \texttt{cvfem\_element\_geometry} repeats the volume,
+closure and exactness checks through the element classes on a general
+tetrahedron.
 
 \section{Field Algorithms and the AlgorithmDriver}\label{sec:fielddriver}
 
@@ -506,8 +857,8 @@ The linear-system counterpart, \texttt{SolverAlgDriver}
 pattern but keys its algorithms by \texttt{AlgorithmKey}
 $\{\text{type}, \text{face topology}, \text{element topology},
 \text{class}\}$, so that
-each algorithm handles exactly one face:element pair (Tri3:Tet4, and
-later Tri3:Wedge6 and Quad4:Wedge6).  The \texttt{AlgorithmDriver} is
+each algorithm handles exactly one face:element pair (Tri3:Tet4 or
+Tri6:Tet10, and later Tri3:Wedge6 and Quad4:Wedge6).  The \texttt{AlgorithmDriver} is
 still keyed by type and class only.  The boundary gradient needs only the face, so
 a single face topology is all it requires at present, but in a
 mixed-topology mesh one \texttt{WALL} algorithm would receive Tri3 and
@@ -1024,7 +1375,7 @@ to share one topology;
 sideblocks must be registered instead.
 \end{itemize}
 One algorithm exists per key, so its parts always share one face:element
-pair (Tri3:Tet4 today; Tri3:Wedge6 and Quad4:Wedge6 when wedges arrive),
+pair (Tri3:Tet4 or Tri6:Tet10; Tri3:Wedge6 and Quad4:Wedge6 when wedges arrive),
 which is what Mare-Nalu achieves by naming its face:element algorithms
 \texttt{\ldots\_<faceTopo>\_<elemTopo>}.  The pair is part of the key for
 every surface algorithm, whether or not it uses the element: the driver
@@ -1148,7 +1499,7 @@ device.
 \subsection{Problem}
 
 \begin{gather*}
-\rho c_p\frac{\partial T}{\partial t} - \nabla\cdot(k\nabla T) = 0 \ \text{in } \Omega, \\
+\rho c_p\frac{\partial T}{\partial t} - \nabla\cdot(k\nabla T) = S \ \text{in } \Omega, \\
 T = T_w \ \text{or}\ -k\nabla T\cdot\mathbf{n} = h_c(T - T^{\infty}) \ \text{on walls},
 \qquad
 -k\nabla T\cdot\mathbf{n} = 0 \ \text{elsewhere}.
@@ -1364,8 +1715,8 @@ Field & Rank, size & Role \\
 \end{tabular}
 \end{center}
 A field has one initial value, not one per part, so
-\texttt{temperature\_bc} is set per part with
-\texttt{field\_fill<DeviceSpace>} after the mesh is populated.
+\texttt{temperature\_bc} is set per part by boundary data
+(Section~\ref{sec:bc}) after the mesh is populated.
 
 \subsection{Driver set-up}
 
@@ -1513,16 +1864,19 @@ per-integration-point physics is shared.
 integration point and templated on the element class.  A helper takes the
 gathered nodal arrays, the geometry views and a shape-function table, and
 adds into the element \texttt{lhs} and \texttt{rhs}; it gathers nothing,
-fills no table and calls no \texttt{sum\_into}.
+fills no table and calls no \texttt{sum\_into}.  Each loops over the
+interfaces or volumes its ip feeds (Section~\ref{sec:quadratic}).
 \begin{center}
 \begin{tabular}{lll}
 \toprule
 Helper & Loop & Uses \\
 \midrule
-\texttt{heat\_cond\_time\_ip} & SCV & \texttt{ip\_node}, $V_s$, $\rho$,
-$c_p$, $T$, $T^{\mathrm{old}}$, $\Delta t$ \\
-\texttt{scalar\_diffusion\_ip} & SCS & \texttt{lrscv},
-$\partial N/\partial x$, $\mathbf{A}$, $k$, $\phi$ \\
+\texttt{heat\_cond\_time\_ip} & SCV & \texttt{ip\_node(ip, s)},
+$V(ip, s)$, $\rho$, $c_p$, $T$, $T^{\mathrm{old}}$, $\Delta t$ \\
+\texttt{scalar\_diffusion\_ip} & SCS & \texttt{lrscv(ip, s, $\cdot$)},
+$\partial N/\partial x$, $\mathbf{A}(ip, s)$, $k$, $\phi$ \\
+\texttt{scalar\_source\_ip} & SCV & \texttt{ip\_node(ip, s)}, $V(ip, s)$,
+source at the ip \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1717,7 +2071,7 @@ Ifpack2 relaxation names), \texttt{tolerance} ($10^{-12}$),
 relative to the working directory), \texttt{use\_edges} (\texttt{no}
 only), \texttt{equation\_systems}$\ast$, \texttt{initial\_conditions},
 \texttt{material\_properties}, \texttt{solution\_options},
-\texttt{boundary\_conditions}, \texttt{output} \\
+\texttt{boundary\_conditions}, \texttt{solution\_norm}, \texttt{output} \\
 \texttt{equation\_systems} & \texttt{name}$\ast$,
 \texttt{max\_iterations} (1; the realm's outer iterations),
 \texttt{solver\_system\_specification}$\ast$ (dof to solver name),
@@ -1736,8 +2090,15 @@ terms) \\
 \texttt{boundary\_conditions} (list) &
 \texttt{wall\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{wall\_user\_data} (names to
-numbers; their keys give the type; absent or empty is adiabatic,
-Section~\ref{sec:bc}) \\
+numbers, and \texttt{user\_function\_name} (dof to function name; a
+known (dof, name) pair, at present \texttt{temperature:
+steady\_3d\_thermal}); their keys give the
+type; absent or empty is adiabatic, Section~\ref{sec:bc}) \\
+\texttt{solution\_norm} & \texttt{output\_frequency} (1),
+\texttt{file\_name} (\texttt{norms.dat}), \texttt{spacing} (12),
+\texttt{precision} (6; \texttt{percision} accepted),
+\texttt{target\_name}$\ast$, \texttt{dof\_user\_function\_pair}$\ast$
+(list of [dof, function]) \\
 \texttt{output} & \texttt{output\_data\_base\_name}$\ast$,
 \texttt{output\_frequency} (1), \texttt{output\_node\_set} (\texttt{no}
 only), \texttt{output\_variables}$\ast$ (nodal fields) \\
@@ -1777,6 +2138,7 @@ realm report its timers.
 time = start_time
 for step = time_step_count + 1 .. time_step_count + termination_step_count:
   time += dt
+  for each realm: pre_timestep_work(time) // time-dependent boundary data
   for each realm: advance()               // nonlinear iterations
   log "Mean System Norm: <norm> <step> <time>"   // mean over realms
   for each realm:
@@ -1855,6 +2217,7 @@ setup()                       before populate: metadata only
   setup_bc_fields             register_wall_bc_fields(sideblock, bc)
   setup_property              MaterialProperty objects
   setup_initial_conditions    InitialCondition objects
+  setup_post_processing       SolutionNormPostProcessing fields
 initialize(startTime)         after populate: device work
   populate_mesh               bulk data; coordinates sync_to_device
   compute_geometry            dual nodal volume (device)
@@ -1863,7 +2226,9 @@ initialize(startTime)         after populate: device work
   initialize_linear_systems   LinearSystem rows, SolverAlgDriver
   setup_interior_algorithms   register_interior_algorithm(part)
   setup_bc                    register_wall_bc(sideblock, bc)
+  populate_boundary_data      BoundaryData::execute(startTime) (device)
   initialize_connectivity     graphs, LinearSystem::finalize
+  initialize_post_processing  norm file header
   create_output_mesh          output at the start time
 \end{lstlisting}
 The order follows from STK: fields are declared before populate and
@@ -1880,8 +2245,17 @@ the registration of every algorithm, since each declares its own stencil.
 advance():  for k < equation_systems max_iterations:
               for each system: solve_and_update()   // timed, fenced
 provide_mean_norm():  mean over the systems of provide_norm()
+post_process(step, time): solution norms, before output
 output(step, time):   write if step % output_frequency == 0
 \end{lstlisting}
+\paragraph{Solution norms.}  \texttt{SolutionNormPostProcessing}
+(\texttt{post\_processing/}) declares \texttt{<dof>\_exact} and
+\texttt{<dof>\_error} on its targets, fills the exact field from the user
+function, forms the error with \texttt{field\_copy} and
+\texttt{field\_axpy}, and takes nodal norms over owned target nodes with
+the device field BLAS: $L_\infty = \max|e|$, $L_1 = \sum|e|/N$,
+$L_2 = (\sum e^2/N)^{1/2}$.  Each \texttt{output\_frequency} step it
+appends to its file on rank 0 and logs a \texttt{Solution norm} line.
 The outer loop is the coupling loop over segregated systems; each system
 runs its own nonlinear iterations inside it
 (Section~\ref{sec:eqsys}).
@@ -1923,6 +2297,7 @@ Member & Role \\
 \texttt{dofName\_}, \texttt{solution\_}, \texttt{increment\_} & the unknown and
 its increment field \\
 \texttt{firstResidualNorm\_} & residual norm at the first iteration of the step \\
+\texttt{boundaryData\_} & \texttt{BoundaryData} objects (\texttt{add\_boundary\_data}) \\
 timers & \texttt{solve\_and\_update}, assemble, solve, misc \\
 \bottomrule
 \end{tabular}
@@ -1936,8 +2311,10 @@ after populate:
   initialize_linear_system()                base
   register_interior_algorithm(part)         pure virtual, each interior part
   register_wall_bc(sideblock, bc)           pure virtual, each wall sideblock
+  populate_boundary_data(startTime)         base: every boundary data
   initialize_connectivity()                 base: driver, finalize
 each time step:
+  pre_timestep_work(time)                   virtual, base: time-dependent data
   solve_and_update()                        virtual, loop in the base
   provide_norm()                            base
 \end{lstlisting}
@@ -1997,8 +2374,8 @@ temperature increment (Section~\ref{sec:heat}).
 \begin{itemize}
 \item \emph{Constructor:} reads
 \texttt{pde\_contributions: temperature} (missing throws); each term must
-be \texttt{time}, \texttt{lumped\_time}, \texttt{diffusion} or
-\texttt{lumped\_time\_diffusion}.  A fused term counts as each of its terms,
+be \texttt{time}, \texttt{lumped\_time}, \texttt{diffusion},
+\texttt{lumped\_time\_diffusion} or \texttt{steady\_3d\_thermal}.  A fused term counts as each of its terms,
 and each term appears at most once, so \texttt{lumped\_time\_diffusion} excludes
 the other three.
 \item \emph{\texttt{register\_nodal\_fields}:} \texttt{temperature} (two
@@ -2023,6 +2400,8 @@ $\Delta t$, consistent \\
 $c_p$, $\Delta t$, lumped \\
 \texttt{lumped\_time\_diffusion} & \texttt{AssembleHeatCondTimeDiffElemAlg} &
 $\rho$, $c_p$, $k$, $\Delta t$, lumped \\
+\texttt{steady\_3d\_thermal} & \texttt{AssembleSteadyThermal3dSrcScvElemAlg} &
+coordinates \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2030,6 +2409,48 @@ The choice is made once, on the host, by name; the kernels contain no
 switches.  A term left out of the list is simply absent (no time term
 gives a steady solve per step).  It also registers the interior
 gradient algorithm (Section~\ref{sec:heatgrad}).
+
+\paragraph{Manufactured solution.}  \texttt{steady\_3d\_thermal} is the
+source of the steady solution ($a = 1$, $k = 1$)
+\[
+T = \frac{k}{4}\left(\cos 2\pi a x + \cos 2\pi a y + \cos 2\pi a z\right),
+\qquad
+S = \frac{k}{4}(2\pi a)^2\left(\cos 2\pi a x + \cos 2\pi a y + \cos 2\pi a z\right),
+\]
+as \texttt{SteadyThermal3dTemperature} and \texttt{SteadyThermal3dSource}
+in \texttt{SteadyThermal3dFunction.h} (\texttt{include/user\_function}).
+The source algorithm, \texttt{AssembleSteadyThermal3dSrcScvElemAlg}
+(\texttt{include/source}, \texttt{INTERIOR}, \texttt{Traits::Scv}), interpolates the coordinates to each SCV
+ip, evaluates $S$ there and adds it to the rhs through
+\texttt{scalar\_source\_ip} (the lhs is zero).  Walls take the exact
+temperature through \texttt{user\_function\_name} (Section~\ref{sec:bc}).
+
+\paragraph{User functions.}  A user function is one struct per field or
+source term, with a common device interface:
+\begin{lstlisting}
+struct SteadyThermal3dTemperature {
+  static constexpr int numComponents = 1;
+  KOKKOS_INLINE_FUNCTION
+  static void evaluate(const double x[3], const double time, double values[numComponents]);
+};
+\end{lstlisting}
+\texttt{fill\_nodal\_user\_function(dofName, functionName, bulk,
+coordinates, field, selector, time)} (\texttt{user\_function/NodalUserFunction.h})
+maps the (dof, name) pair of the input to its struct on the host and runs
+one device loop over the selected nodes, writing every component; it
+throws for an unknown pair or when the field's size differs from
+\texttt{numComponents}.  The input parser accepts the same pairs
+(\texttt{is\_user\_function} in \texttt{UserFunctionNames.h}).  A
+vector field (a velocity) sets \texttt{numComponents = 3}; the solution
+of a coupled problem is one struct per field under one name (velocity and
+pressure of a Taylor vortex), and its source terms are further structs
+with the same interface; each also declares \texttt{static constexpr bool
+timeDependent}.  Wall values are boundary data (Section~\ref{sec:bc}):
+filled at the start time and, for a time-dependent function, again before
+every step; the solution norm fills the exact solution at the step's
+time.  A new function is a struct, one branch in
+\texttt{fill\_nodal\_user\_function} and one pair in
+\texttt{is\_user\_function}.
 
 \subsection{Adding an equation system}
 
@@ -2052,12 +2473,34 @@ set-up order or the linear system changes.
 (\texttt{setup\_parts}).
 \item Before populate, each system declares the fields of the type on the
 sideblock (\texttt{register\_wall\_bc\_fields}).
-\item After populate, each system fills those fields on the sideblock, on
-the device, and registers the algorithm class of the type on it
+\item After populate, each system registers the boundary data of those
+fields on the sideblock and the algorithm class of the type on it
 (\texttt{register\_wall\_bc}).  The \texttt{SolverAlgDriver} keeps one
 algorithm per class and face:element pair, so every sideblock of a type
 joins the same algorithm.
+\item The realm then runs every system's boundary data at the start time
+(\texttt{populate\_boundary\_data}), and before every step the
+time-dependent ones at the new time (\texttt{pre\_timestep\_work}).
 \end{enumerate}
+
+\paragraph{Boundary data.}  A \texttt{BoundaryData} object
+(\texttt{include/boundary\_data}) sets one nodal boundary field on one
+part: \texttt{execute(time)} and \texttt{time\_dependent()}, the
+boundary counterpart of \texttt{InitialCondition}.
+\texttt{ConstantBoundaryData} is a \texttt{field\_fill<DeviceSpace>} of
+a value (never time dependent); \texttt{UserFunctionBoundaryData} calls
+\texttt{fill\_nodal\_user\_function} with the input's (dof, name) pair
+and is time dependent if the function is
+(\texttt{user\_function\_is\_time\_dependent}).  A system creates them
+in \texttt{register\_wall\_bc} and hands them to the base
+(\texttt{add\_boundary\_data}); the base \texttt{EquationSystem} runs
+all of them in \texttt{populate\_boundary\_data(startTime)}, and the
+time-dependent ones in \texttt{pre\_timestep\_work(time)} (virtual; a
+derived system that overrides it calls the base).  The derived system
+never fills a boundary field itself.  Heat conduction registers
+\texttt{temperature\_bc} (value or function) and, for convection,
+\texttt{heat\_transfer\_coefficient} and
+\texttt{reference\_temperature}.
 
 \subsection{Wall types}
 
@@ -2065,7 +2508,11 @@ joins the same algorithm.
 \item[\texttt{temperature}] Weak wall temperature (penalty, factor 2):
 \texttt{AssembleDiffusionScsPenaltyWallAlg}, a face:element algorithm,
 type \texttt{WALL}.  Data: \texttt{temperature\_bc}, a nodal field
-interpolated to the face integration points.
+interpolated to the face integration points.  With
+\texttt{user\_function\_name: \{temperature: steady\_3d\_thermal\}} the
+field is filled on the device from the function at the nodes
+(\texttt{fill\_nodal\_user\_function}) instead of a constant; a value and
+a function for the same name throw.
 \item[\texttt{heat\_transfer\_coefficient}, \texttt{reference\_temperature}]
 Convection $h_c(T - T^{\infty})$: \texttt{AssembleConvectionScsWallAlg},
 a face algorithm, type \texttt{WALL\_HF}.  Data: the nodal fields of the
@@ -2083,8 +2530,8 @@ leaves its control volumes open for a boundary closure.
 
 \paragraph{Per-part data in fields.}  One algorithm serves every
 sideblock of its type, so the data that differs between walls lives in
-fields, set per part with \texttt{field\_fill<DeviceSpace>} after
-populate; a field has one initial value, not one per part.  Boundary data
+fields, set per part by boundary data after populate; a field has one
+initial value, not one per part.  Boundary data
 is nodal (\texttt{temperature\_bc}, \texttt{heat\_transfer\_coefficient},
 \texttt{reference\_temperature}, as in Mare-Nalu) and interpolated to the
 face integration points inside the algorithm.  A nodal field is shared by
@@ -2157,6 +2604,18 @@ Imbalance in \texttt{execute} shows as waiting in
 in assembly; a release build cuts assembly from 24.1 to 0.55 s.  Timings
 are taken from a release build.
 
+\paragraph{Total time.}  \texttt{main} measures each rank's elapsed time,
+from parsing the input to the end of the run, and logs two lines:
+\begin{lstlisting}
+MareX: done in 0.5887 s
+MareX: summed over 2 rank(s): 1.178 s
+\end{lstlisting}
+the first is rank 0's wall time, the second the sum over the ranks
+(\texttt{stk::all\_reduce\_sum}, rank-seconds), the figure to compare
+total cost across rank counts.  On one rank the two are equal; growth of
+the sum with the rank count is parallel overhead (\texttt{cube\_tet10\_16}:
+1.10, 1.18 and 1.63 rank-seconds on 1, 2 and 4 ranks).
+
 \paragraph{Comparison with Mare-Nalu.}  On heat conduction with a lumped
 time term (10 ranks, release builds) the fused algorithm
 (\texttt{[lumped\_time\_diffusion]}, Section~\ref{sec:fused}) appears
@@ -2168,9 +2627,10 @@ are kept here.
 
 \subsection{Unit tests}
 
-\texttt{tests/unit}, one executable each, all on
+\texttt{tests/unit}, one executable each, on
 \texttt{mesh/3d\_tet4\_taylor\_green\_0p4.exo} (located through
-\texttt{MARE\_SOURCE\_DIR}):
+\texttt{MARE\_SOURCE\_DIR}) except \texttt{cvfem\_element\_geometry},
+which builds single elements in memory:
 \begin{center}
 \small
 \begin{tabular}{p{0.3\textwidth}p{0.63\textwidth}}
@@ -2188,7 +2648,13 @@ conduction against the exact steady solution, residuals, graph timing
 \texttt{cvfem\_input\_options} & the regression input parses to the
 expected values; a misspelled key, an unsupported value, an undefined
 solver or realm and an unknown option are rejected with the expected
-message \\
+message; the manufactured-solution input (user-function walls, solution
+norm) and its rejections \\
+\texttt{cvfem\_element\_geometry} & on the device, for Tet4:Tri3 and
+Tet10:Tri6, on a distorted affine element: volumes sum to the element
+volume, every control volume closes (interior plus face area vectors),
+and the CV balance of a linear (Tet4) or quadratic (Tet10) field is exact;
+Tet10 vertex and edge volume fractions \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2229,6 +2695,170 @@ solution is the unit test's job: the regression input's linear tolerance
 is $10^{-5}$, yet, since the first iteration of every step always solves
 against the true residual, the final temperature is within
 $4.0\times10^{-8}$ of the exact steady solution, as in the unit test.
+
+\subsection{Manufactured-solution convergence}
+
+The convergence tests \texttt{cvfemHCMMSConvTet4} and
+\texttt{cvfemHCMMSConvTet10} are described in
+Section~\ref{sec:mms}.
+
+\section{Manufactured-Solution Convergence}\label{sec:mms}
+
+\subsection{Problem}
+
+The steady manufactured solution \texttt{steady\_3d\_thermal}
+(Section~\ref{sec:eqsys}) is solved on the unit cube with every surface a
+temperature wall taking the exact solution: the interior terms are
+\texttt{diffusion} and \texttt{steady\_3d\_thermal}, with no time term, so
+one nonlinear iteration is one linear solve.  The norms are the nodal
+$L_\infty$, $L_1$ and $L_2$ of $T - T_{\rm exact}$ over the owned nodes
+(\texttt{solution\_norm}); the test reads the last line of the norm file.
+
+\subsection{Meshes}
+
+The meshes
+\texttt{mesh/cube\_tet\{4,10\}\_\{8,16,32\}\_perturbed.exo} are unit cubes
+$[0,1]^3$ ($N^3$ hexahedra, six tetrahedra each, straight-edged;
+\texttt{block\_1}, \texttt{surface\_1}--\texttt{6} at $x=0,1$, $y=0,1$,
+$z=0,1$), written by \texttt{gen\_cube <N> <tet4|tet10> <file.exo>
+[<amplitude> [<seed> [<B>]]]} (\texttt{tools/mesh/gen\_cube.cpp}, built
+with \texttt{-DMARE\_BUILD\_MESH\_TOOLS=ON}) as \texttt{gen\_cube N type
+file 0.2 1 8}.  The base mesh ($B = 8$) has each vertex coordinate moved
+by up to $0.2/B$ (uniform, seed 1), except along a boundary normal, so face
+vertices stay on their faces and corners are fixed.  The $N = 16$ and 32
+meshes are its uniform refinements: each lattice point is placed by the
+piecewise-linear map of the base tetrahedra, and the Kuhn split is
+self-similar, so every base tetrahedron is cut into similar tetrahedra, the
+meshes are nested (every coarse vertex is a fine vertex), and the element
+shapes are the same at every level (the smallest keeps 36\% of its
+unperturbed volume).  Edge nodes stay at edge midpoints, and the
+orientation is that of the unperturbed mesh (the generator throws if an
+element would invert).
+
+\subsection{Tests}
+
+\texttt{tests/integrated/convergence.sh} runs a template input
+(\texttt{tests/integrated/}\allowbreak\texttt{cvfemHCMMSConvergence}) over a series, each mesh
+refining the previous by 2, writes the orders of the nodal $L_\infty$,
+$L_1$ and $L_2$ to \texttt{<name>.order}, and fails if a norm differs from
+\texttt{<name>.norms.gold} by more than a relative tolerance ($10^{-8}$) or
+an order on the finest pair is below a minimum; the tests are registered by
+\texttt{add\_mare\_convergence\_test} on 4 ranks:
+\begin{center}
+\begin{tabular}{llr}
+\toprule
+Test & Meshes ($N = 8, 16, 32$) & minimum order \\
+\midrule
+\texttt{cvfemHCMMSConvTet4} & perturbed Tet4 & 1.8 \\
+\texttt{cvfemHCMMSConvTet10} & perturbed Tet10 & 2.8 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Results}
+
+Nodal errors and orders (order against the previous mesh in parentheses):
+\begin{center}
+\small
+\begin{tabular}{lrlll}
+\toprule
+Mesh & nodes & $L_\infty$ & $L_1$ & $L_2$ \\
+\midrule
+Tet4, $N=8$   & 729     & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
+Tet4, $N=16$  & 4913    & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
+Tet4, $N=32$  & 35937   & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
+Tet10, $N=8$  & 4913    & $2.22\times10^{-3}$ & $5.39\times10^{-4}$ & $6.33\times10^{-4}$ \\
+Tet10, $N=16$ & 35937   & $2.70\times10^{-4}$ (3.04) & $4.00\times10^{-5}$ (3.75) & $4.93\times10^{-5}$ (3.68) \\
+Tet10, $N=32$ & 274625  & $3.56\times10^{-5}$ (2.93) & $3.09\times10^{-6}$ (3.70) & $4.11\times10^{-6}$ (3.58) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Tet4 is second order.  Tet10 $L_\infty$ is third order, the order of the
+QFVS-2 analysis; $L_1$ and $L_2$ are near 3.6--3.7 and decreasing.  On
+uniform cubes (not kept as tests) the Tet10 nodal errors superconverge
+(order near 4 in every norm): the mesh symmetry cancels the leading error
+at the nodes.  The refined perturbed meshes are uniform inside each base
+tetrahedron, so part of that cancellation returns away from the base
+element boundaries; the maximum error, at those boundaries, shows the
+third order.
+
+The norms are nodal: they measure the error of the unknowns, read exactly
+zero in a patch test, and do not include the interpolation error between
+the nodes.  The SCV rule cannot supply an integrated norm for Tet10: its
+integration points are the nodes, where the shape functions are the
+identity (\texttt{shape\_fcn} and \texttt{shifted\_shape\_fcn} are the same
+table), so a weighted sum of $e^2$ over them is again a nodal measure, and
+the vertex weights are negative, so it is not a norm.  Tet4, whose SCV
+points are inside the sub-volumes, and 2x2 per volume rules do sample the
+solution between the nodes.
+
+\texttt{plot\_convergence.gp} in the test directory (not run by the
+tests; gnuplot, Times 16) plots the norms of one or more \texttt{.norms}
+files against the total number of nodes; in three dimensions the node
+count grows like $h^{-3}$, so the $h^2$, $h^3$ and $h^4$ slopes are
+$-2/3$, $-1$ and $-4/3$.  Each reference line spans its own series: $h^2$
+above Tet4 $L_\infty$, $h^3$ above Tet10 $L_\infty$, $h^4$ below Tet10
+$L_1$.  Figure~\ref{fig:convergence} is its output for the two tests
+(\texttt{figures/convergence.pdf}; copy it again when the norms change).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/convergence.pdf}
+\caption{Nodal error norms of \texttt{steady\_3d\_thermal} against the
+total number of nodes on the perturbed Tet4 and Tet10 cubes ($N = 8, 16,
+32$, 4 ranks), with $h^2$ over the Tet4 series and $h^3$, $h^4$ over the
+Tet10 series.}
+\label{fig:convergence}
+\end{figure}
+
+\subsection{Time to solution}
+
+Wall time of the whole run (mesh read, set-up, one assembly and solve,
+output) on 4 ranks, release build, GMRES (Krylov space 200, relative
+tolerance $10^{-12}$); the tests use symmetric Gauss--Seidel.  Times vary
+between runs by a few per cent; the smallest cases are dominated by
+start-up.
+\begin{center}
+\small
+\begin{tabular}{lrlrrrr}
+\toprule
+ & & & \multicolumn{2}{c}{Jacobi} & \multicolumn{2}{c}{symmetric GS} \\
+Mesh & nodes & $L_2$ & its & s & its & s \\
+\midrule
+Tet4, $N=8$   & 729    & $3.41\times10^{-2}$ & 53  & 0.019 & 28  & 0.019 \\
+Tet4, $N=16$  & 4913   & $8.83\times10^{-3}$ & 102 & 0.063 & 48  & 0.044 \\
+Tet4, $N=32$  & 35937  & $2.21\times10^{-3}$ & 199 & 0.74  & 86  & 0.30 \\
+Tet10, $N=8$  & 4913   & $6.33\times10^{-4}$ & 112 & 0.056 & 53  & 0.040 \\
+Tet10, $N=16$ & 35937  & $4.93\times10^{-5}$ & 226 & 0.67  & 101 & 0.30 \\
+Tet10, $N=32$ & 274625 & $4.11\times10^{-6}$ & 525 & 10.9  & 202 & 5.6 \\
+\bottomrule
+\end{tabular}
+\end{center}
+At the same node count the two elements cost about the same, and Tet10 is
+14 times more accurate at 4913 nodes and 45 times at 35937.  At the same
+error the gap is wider: Tet10 at $N=8$ is 3.5 times more accurate than
+Tet4 at $N=32$ in about a tenth of the time, and matching Tet10 at $N=32$
+with Tet4 would take a mesh spacing about 23 times finer, of order $10^8$
+to $10^9$ nodes.  The run is almost all solve: one assembly is a small
+part of it, even for the 36 interfaces of a Tet10, so a transient run with
+an assembly per nonlinear iteration weighs assembly more than this.
+Neither preconditioner is scalable: the iterations double with each
+refinement (8 times the nodes, about 16 times the work); symmetric
+Gauss--Seidel takes about 2.5 times fewer iterations than Jacobi and half
+the time, and Jacobi at Tet10 $N=32$ also pays for GMRES restarts beyond
+200 iterations.  A multigrid preconditioner would keep the iterations near
+constant.  The solution is smooth, which favours the higher order;
+solutions with layers or discontinuities narrow the gap.
+
+\subsection{Other Tet10 checks}
+
+Tet10 also reproduces the linear wall problem (600 on one face,
+convection on the opposite one) to $6\times10^{-9}$, with identical norms
+on 1, 2 and 3 ranks, and the three time forms reach the steady solution
+to $2\times10^{-13}$.  The Tet10 tables are generated by
+\texttt{tools/element\_tables/generate\_tet10\_tables.cpp}
+(Section~\ref{sec:qfvstables}), which also checks closure and quadratic
+exactness in reference space.
 
 \section{Design Principles}
 
@@ -2274,6 +2904,19 @@ term and class, composed of helper calls.
 \item \textbf{GPU.}  Nothing has yet been compiled or run with CUDA or
 HIP (the Trilinos build is Kokkos Serial).  Needed: a CUDA/HIP build with
 STK debug checks; FE Tpetra device writes are unverified on a GPU.
+\item \textbf{Further boundary-condition kinds (inflow, open, symmetry).}
+Each kind gets its own options and parser
+(\texttt{InflowBoundaryConditionOptions}), its own sideblock list in the
+realm (\texttt{inflowSideBlocks\_}, resolved in \texttt{setup\_parts}),
+its own loops in \texttt{setup\_bc\_fields()} and \texttt{setup\_bc()},
+and \texttt{register\_inflow\_bc\_fields} and
+\texttt{register\_inflow\_bc} in \texttt{EquationSystem}, with empty
+defaults (a system with nothing to do at an inflow overrides nothing).
+The one-sideblock-one-condition check in \texttt{setup\_parts} covers
+every kind (one shared owner map).  Values come through
+\texttt{user\_function\_name} and boundary data
+(\texttt{ConstantBoundaryData}, \texttt{UserFunctionBoundaryData}), which
+already refill time-dependent fields before every step.
 \item \textbf{AlgorithmDriver keying.}  Key the field
 \texttt{AlgorithmDriver} by the full \texttt{AlgorithmKey} (with the
 face:element pair) and register sideblocks instead of surfaces or
@@ -2313,6 +2956,15 @@ face in none gives a wrong projected gradient at its nodes
 (Section~\ref{sec:heatgrad}).
 \item \textbf{Coupled systems.}  A container of segregated systems (low
 Mach) and transfers between realms (Section~\ref{sec:eqsys}).
+\item \textbf{Quadratic elements.}  Tet10 tables (360 area weights) are
+local arrays in \texttt{KOKKOS\_FUNCTION}s; on a GPU they may want
+constant memory.  \texttt{grad\_op} fills every ip at once; evaluating
+$\partial N/\partial x$ for one ip inside the ip loop reduces the scratch
+to $n\times$ dim.  The weights are reference constants, so the rule is
+approximate on curved Tet10.  On Tet10 \texttt{lumped\_time} is the
+consistent mass (no lumping).  Hex27, Quad9 and Wedge15/18 classes; a
+timing of 2$\times$2 per face against shared points
+(Section~\ref{sec:quadratic}).
 \end{enumerate}
 
 \end{document}

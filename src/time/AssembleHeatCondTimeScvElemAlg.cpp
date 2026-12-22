@@ -72,7 +72,8 @@ void assemble_element_time(
 
   typename Element::ScvVolumeView scvVolume(
     ptr,
-    Element::numScvIp);
+    Element::numScvIp,
+    Element::numIpVolumes);
 
   ptr += scvVolumeBytes / sizeof(double);
 
@@ -145,7 +146,7 @@ void assemble_element_time(
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
         heat_cond_time_ip<Element>(
-          ip, shapeFcn, scvVolume(ip), nodalDensity, nodalSpecificHeat,
+          ip, shapeFcn, scvVolume, nodalDensity, nodalSpecificHeat,
           nodalTemperatureNp1, nodalTemperatureN, dt, lhs, rhs);
       }
 

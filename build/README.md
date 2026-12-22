@@ -259,6 +259,18 @@ Without `NDEBUG` this turns on:
 
 A debug build runs many times slower; use it to find errors, not for timings. Other compiler checks can be added the same way, for example `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"`.
 
+### Mesh generator
+
+The test meshes are in `mesh/`. To build the generator that wrote the unit-cube meshes, `tools/mesh/gen_cube.cpp`, configure with `-DMARE_BUILD_MESH_TOOLS=ON` (the script passes `OFF`):
+
+```sh
+../build/do-configMare_nightly_release -DMARE_BUILD_MESH_TOOLS=ON
+make gen_cube
+./gen_cube 32 tet10 cube_tet10_32_perturbed.exo 0.2 1 8
+```
+
+It runs serial and writes `block_1` and `surface_1` to `surface_6` (x = 0, x = 1, y = 0, y = 1, z = 0, z = 1) on [0,1]^3, with N^3 hexahedra split into six tetrahedra each. Optional arguments perturb a base mesh with B^3 hexahedra (amplitude, seed (default 1), B (default N), B dividing N): each base vertex moves by up to amplitude / B, keeping boundary vertices on their faces, and the N mesh is the uniform refinement of that base mesh, so meshes with the same base are nested. The meshes in `mesh/cube_*_perturbed.exo` use amplitude 0.2, seed 1, B = 8, with N = 8, 16, 32.
+
 ## 9. Testing
 
 ```sh
@@ -266,7 +278,7 @@ cd build_release
 $install_dir/cmake/3.31.10/bin/ctest
 ```
 
-The unit tests (`cvfem_*`) and the regression tests (`cvfemHC_np1|2`, `cvfemHCLumped_np1|2`) should all pass. Each regression test runs in `tests/integrated/<name>/np<N>` and compares the per-step residual norms with `tests/integrated/<name>/<name>.norm.gold`.
+The unit tests (`cvfem_*`), the regression tests (`cvfemHC_np1|2`, `cvfemHCLumped_np1|2`) and the convergence tests (`cvfemHCMMSConvTet4_np4`, `cvfemHCMMSConvTet10_np4`, on perturbed cubes) should all pass. `tests/integrated/cvfemHCMMSConvergence/plot_convergence.gp` (gnuplot, optional) plots the convergence tests' norms against the total number of nodes. Each regression test runs in `tests/integrated/<name>/np<N>` and compares the per-step residual norms with `tests/integrated/<name>/<name>.norm.gold`.
 
 ## GPU build (NVIDIA CUDA)
 

@@ -213,6 +213,152 @@ void tri3_shape_functions(
   shape[2] = eta;
 }
 
+// Shape functions of the quadratic tet at the reference point (xi, eta,
+// zeta), with L0 = 1 - xi - eta - zeta, L1 = xi, L2 = eta, L3 = zeta:
+//   vertex i: Li (2 Li - 1); edge node of edge (i, j): 4 Li Lj, in the
+//   Exodus/STK order 4 = 0-1, 5 = 1-2, 6 = 2-0, 7 = 0-3, 8 = 1-3, 9 = 2-3.
+KOKKOS_INLINE_FUNCTION
+void tet10_shape_functions(
+  const double xi,
+  const double eta,
+  const double zeta,
+  double shape[10])
+{
+  const double L[4] = {1.0 - xi - eta - zeta, xi, eta, zeta};
+  const int edge[6][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}};
+
+  for (int i = 0; i < 4; ++i) {
+    shape[i] = L[i] * (2.0 * L[i] - 1.0);
+  }
+  for (int e = 0; e < 6; ++e) {
+    shape[4 + e] = 4.0 * L[edge[e][0]] * L[edge[e][1]];
+  }
+}
+
+// Reference derivatives of the quadratic tet shape functions at (xi, eta,
+// zeta): deriv[node][reference direction].
+KOKKOS_INLINE_FUNCTION
+void tet10_shape_function_derivatives(
+  const double xi,
+  const double eta,
+  const double zeta,
+  double deriv[10][3])
+{
+  const double L[4] = {1.0 - xi - eta - zeta, xi, eta, zeta};
+  const int edge[6][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}};
+
+  // dL[i][ref] = dLi/dxi_ref
+  const double dL[4][3] = {
+    {-1.0, -1.0, -1.0},
+    { 1.0,  0.0,  0.0},
+    { 0.0,  1.0,  0.0},
+    { 0.0,  0.0,  1.0}};
+
+  for (int ref = 0; ref < 3; ++ref) {
+    for (int i = 0; i < 4; ++i) {
+      deriv[i][ref] = (4.0 * L[i] - 1.0) * dL[i][ref];
+    }
+    for (int e = 0; e < 6; ++e) {
+      const int i = edge[e][0];
+      const int j = edge[e][1];
+      deriv[4 + e][ref] = 4.0 * (dL[i][ref] * L[j] + L[i] * dL[j][ref]);
+    }
+  }
+}
+
+// Shape functions of the quadratic tri at the reference point (xi, eta), with
+// L0 = 1 - xi - eta, L1 = xi, L2 = eta: vertex i: Li (2 Li - 1); edge node of
+// edge (i, j): 4 Li Lj, in the order 3 = 0-1, 4 = 1-2, 5 = 2-0.
+KOKKOS_INLINE_FUNCTION
+void tri6_shape_functions(
+  const double xi,
+  const double eta,
+  double shape[6])
+{
+  const double L[3] = {1.0 - xi - eta, xi, eta};
+  const int edge[3][2] = {{0, 1}, {1, 2}, {2, 0}};
+
+  for (int i = 0; i < 3; ++i) {
+    shape[i] = L[i] * (2.0 * L[i] - 1.0);
+  }
+  for (int e = 0; e < 3; ++e) {
+    shape[3 + e] = 4.0 * L[edge[e][0]] * L[edge[e][1]];
+  }
+}
+
+// Reference derivatives of the quadratic tri shape functions at (xi, eta):
+// deriv[node][reference direction].
+KOKKOS_INLINE_FUNCTION
+void tri6_shape_function_derivatives(
+  const double xi,
+  const double eta,
+  double deriv[6][2])
+{
+  const double L[3] = {1.0 - xi - eta, xi, eta};
+  const int edge[3][2] = {{0, 1}, {1, 2}, {2, 0}};
+
+  // dL[i][ref] = dLi/dxi_ref
+  const double dL[3][2] = {
+    {-1.0, -1.0},
+    { 1.0,  0.0},
+    { 0.0,  1.0}};
+
+  for (int ref = 0; ref < 2; ++ref) {
+    for (int i = 0; i < 3; ++i) {
+      deriv[i][ref] = (4.0 * L[i] - 1.0) * dL[i][ref];
+    }
+    for (int e = 0; e < 3; ++e) {
+      const int i = edge[e][0];
+      const int j = edge[e][1];
+      deriv[3 + e][ref] = 4.0 * (dL[i][ref] * L[j] + L[i] * dL[j][ref]);
+    }
+  }
+}
+
+// Jacobian J[dim][ref] = dx_dim/dxi_ref of a 3D element at a point, from the
+// element coordinates(node, dim) and the reference derivatives there.
+template <int NodesPerElement>
+KOKKOS_INLINE_FUNCTION
+void jacobian_3d(
+  const auto& coordinates,
+  const double deriv[NodesPerElement][3],
+  double J[3][3])
+{
+  for (int dim = 0; dim < 3; ++dim) {
+    for (int ref = 0; ref < 3; ++ref) {
+      J[dim][ref] = 0.0;
+    }
+  }
+  for (int node = 0; node < NodesPerElement; ++node) {
+    for (int dim = 0; dim < 3; ++dim) {
+      for (int ref = 0; ref < 3; ++ref) {
+        J[dim][ref] += coordinates(node, dim) * deriv[node][ref];
+      }
+    }
+  }
+}
+
+// Cofactor matrix of a 3x3 Jacobian, cof[dim][ref] = det(J) dxi_ref/dx_dim;
+// cof n_ref dA_ref is the physical area vector of a reference surface
+// element with unit normal n_ref. Returns det(J).
+KOKKOS_INLINE_FUNCTION
+double cofactor_3d(
+  const double J[3][3],
+  double cof[3][3])
+{
+  cof[0][0] = J[1][1] * J[2][2] - J[1][2] * J[2][1];
+  cof[0][1] = J[1][2] * J[2][0] - J[1][0] * J[2][2];
+  cof[0][2] = J[1][0] * J[2][1] - J[1][1] * J[2][0];
+  cof[1][0] = J[0][2] * J[2][1] - J[0][1] * J[2][2];
+  cof[1][1] = J[0][0] * J[2][2] - J[0][2] * J[2][0];
+  cof[1][2] = J[0][1] * J[2][0] - J[0][0] * J[2][1];
+  cof[2][0] = J[0][1] * J[1][2] - J[0][2] * J[1][1];
+  cof[2][1] = J[0][2] * J[1][0] - J[0][0] * J[1][2];
+  cof[2][2] = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+
+  return J[0][0] * cof[0][0] + J[0][1] * cof[0][1] + J[0][2] * cof[0][2];
+}
+
 } // namespace detail
 } // namespace cvfem
 } // namespace mare

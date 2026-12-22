@@ -1,0 +1,38 @@
+\begin{tikzpicture}[scale=1.75,x=2cm,y=2cm]
+\fill[cv] (-1,-1) rectangle (1,1); \draw[thick] (-1,-1) rectangle (1,1);
+\draw[dual] (-0.57735,-1.00000) -- (-0.57735,1.00000);
+\draw[dual] (0.57735,-1.00000) -- (0.57735,1.00000);
+\draw[dual] (-1.00000,-0.57735) -- (1.00000,-0.57735);
+\draw[dual] (-1.00000,0.57735) -- (1.00000,0.57735);
+\node[nd] at (-1,-1) {}; \node[lab,below left] at (-1,-1) {0};
+\node[nd] at (1,-1) {}; \node[lab,below right] at (1,-1) {1};
+\node[nd] at (1,1) {}; \node[lab,above right] at (1,1) {2};
+\node[nd] at (-1,1) {}; \node[lab,above left] at (-1,1) {3};
+\node[nd] at (0,-1) {}; \node[lab,below] at (0,-1) {4};
+\node[nd] at (1,0) {}; \node[lab,right] at (1,0) {5};
+\node[nd] at (0,1) {}; \node[lab,above] at (0,1) {6};
+\node[nd] at (-1,0) {}; \node[lab,left] at (-1,0) {7};
+\node[nd] at (0,0) {}; \node[lab,above right] at (0,0) {8};
+\node[lab,below=10pt] at (-0.57735,-1) {$\xi=-c$}; \node[lab,below=10pt] at (0.57735,-1) {$\xi=+c$};
+\draw[acc,line width=2.5pt,opacity=0.45] (-0.57735,-1.00000) -- (-0.57735,-0.57735);
+\draw[acc,line width=2.5pt,opacity=0.70] (-0.57735,-0.57735) -- (-0.57735,0.57735);
+\draw[acc,line width=2.5pt,opacity=0.95] (-0.57735,0.57735) -- (-0.57735,1.00000);
+\draw[acc,thick,->,>=stealth,rounded corners=6pt] (-0.50735,0) -- (-0.35735,0) -- (-0.35735,-0.79000) -- (-0.51735,-0.79000);
+\node[acc,font=\small,right] at (-0.35735,-0.79000) {$s=0$};
+\draw[acc,thick,->,>=stealth,rounded corners=6pt] (-0.50735,0) -- (-0.35735,0) -- (-0.35735,0.79000) -- (-0.51735,0.79000);
+\node[acc,font=\small,right] at (-0.35735,0.79000) {$s=2$};
+\node[acc,font=\small,left] at (-0.63735,0) {ip};
+\node[acc,font=\small,right] at (-0.35735,0) {$s=1$};
+\node[ip] at (-0.57735,-0.77460) {};
+\node[ipH] at (-0.57735,0.00000) {};
+\node[ip] at (-0.57735,0.77460) {};
+\node[ip] at (0.57735,-0.77460) {};
+\node[ip] at (0.57735,0.00000) {};
+\node[ip] at (0.57735,0.77460) {};
+\node[ip] at (-0.77460,-0.57735) {};
+\node[ip] at (0.00000,-0.57735) {};
+\node[ip] at (0.77460,-0.57735) {};
+\node[ip] at (-0.77460,0.57735) {};
+\node[ip] at (0.00000,0.57735) {};
+\node[ip] at (0.77460,0.57735) {};
+\end{tikzpicture}

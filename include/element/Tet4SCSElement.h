@@ -25,6 +25,7 @@ struct Tet4SCSElement
 {
   static constexpr int nodesPerElement = 4;
   static constexpr int numScsIp        = 6;
+  static constexpr int numIpInterfaces = 1;
   static constexpr int spatialDim      = 3;
   static constexpr int numFaces        = 4;
 
@@ -52,10 +53,10 @@ struct Tet4SCSElement
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
-  // SCS area vectors: [SCS integration point][dimension]
+  // SCS area vectors: [SCS integration point][interface][dimension]
   using AreaVecView =
     Kokkos::View<
-      double**,
+      double***,
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -106,6 +107,7 @@ struct Tet4SCSElement
   {
     return sizeof(double)
       * numScsIp
+      * numIpInterfaces
       * spatialDim;
   }
 
@@ -167,7 +169,7 @@ struct Tet4SCSElement
     }
 
     // Quad corners of SCS integration point ip, in the order that makes its
-    // area vector point from lrscv(ip, 0) toward lrscv(ip, 1).
+    // area vector point from lrscv(ip, 0, 0) toward lrscv(ip, 0, 1).
     const int quadPoints[numScsIp][4] = {
       { 4,  7, 14, 13},
       { 7, 14, 10,  5},
@@ -190,7 +192,7 @@ struct Tet4SCSElement
       detail::quad4_area_vector(quad, av);
 
       for (int dim = 0; dim < spatialDim; ++dim) {
-        areav(ip, dim) = av[dim];
+        areav(ip, 0, dim) = av[dim];
       }
     }
   }
@@ -239,9 +241,10 @@ struct Tet4SCSElement
     }
   }
 
-  // lrscv: the left and right element node of each SCS surface, i.e.
-  // lrscv(ip, 0) is the left node and lrscv(ip, 1) the right node of the
-  // element edge that SCS integration point ip lies on.
+  // lrscv: the left and right element node of interface s of SCS
+  // integration point ip, i.e. lrscv(ip, s, 0) is the left node and
+  // lrscv(ip, s, 1) the right node of the element edge that ip lies on; each
+  // ip has one interface (s = 0), its own surface.
   //
   //   ip 0 : nodes 0 -> 1      ip 3 : nodes 0 -> 3
   //   ip 1 : nodes 1 -> 2      ip 4 : nodes 1 -> 3
@@ -252,8 +255,11 @@ struct Tet4SCSElement
   KOKKOS_FUNCTION
   static int lrscv(
     const int ip,
+    const int s,
     const int side)
   {
+    (void)s;
+
     const int lrscvMap[numScsIp][2] = {
       {0, 1},
       {1, 2},
@@ -326,14 +332,16 @@ struct Tet4SCSElement
     return sideNodes[faceOrdinal][faceNode];
   }
 
-  // face_ip_node: the element node that owns face integration point ip.
+  // face_ip_node: the element node that owns interface s of face
+  // integration point ip.
   template <typename FaceElement>
   KOKKOS_FUNCTION
   static int face_ip_node(
     const int faceOrdinal,
-    const int ip)
+    const int ip,
+    const int s)
   {
-    return side_node_ordinal(faceOrdinal, FaceElement::ip_node(ip));
+    return side_node_ordinal(faceOrdinal, FaceElement::ip_node(ip, s));
   }
 
   // face_ip_locations: the reference coordinates of the integration points of

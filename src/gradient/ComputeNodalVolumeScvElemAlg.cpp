@@ -64,7 +64,8 @@ void compute_element_scvol(
 
   typename Element::ScvVolumeView scvVolume(
     ptr,
-    Element::numScvIp);
+    Element::numScvIp,
+    Element::numIpVolumes);
 
   Kokkos::parallel_for(
     Kokkos::TeamThreadRange(team, 0_entity, numElements),
@@ -100,8 +101,10 @@ void compute_element_scvol(
       double localDualNodalVolume[Element::nodesPerElement] = {};
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
-        const int node = Element::ip_node(ip);
-        localDualNodalVolume[node] += scvVolume(ip);
+        for (int s = 0; s < Element::numIpVolumes; ++s) {
+          const int node = Element::ip_node(ip, s);
+          localDualNodalVolume[node] += scvVolume(ip, s);
+        }
       }
 
       // Accumulate the element contribution into the

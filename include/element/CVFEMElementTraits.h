@@ -13,6 +13,9 @@
 #include "element/GeometryFunctions.h"
 #include "element/Tet4SCSElement.h"
 #include "element/Tet4SCVElement.h"
+#include "element/Tet10SCSElement.h"
+#include "element/Tet10SCVElement.h"
 #include "element/Tri3SCSElement.h"
+#include "element/Tri6SCSElement.h"
 
 #endif

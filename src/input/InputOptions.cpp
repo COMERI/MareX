@@ -7,6 +7,8 @@
 
 #include "input/InputOptions.h"
 
+#include "user_function/UserFunctionNames.h"
+
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -136,6 +138,37 @@ std::pair<std::string, YAML::Node> single_entry(
   return {entry->first.as<std::string>(), entry->second};
 }
 
+// A user function must be known for its dof.
+void check_user_function(
+  const YAML::Node& node,
+  const std::string& dofName,
+  const std::string& functionName,
+  const std::string& where)
+{
+  if (!is_user_function(dofName, functionName)) {
+    input_error(node, where,
+                "unknown user function '" + functionName + "' for " + dofName);
+  }
+}
+
+// A map of dof names to user function names.
+std::map<std::string, std::string> user_functions(
+  const YAML::Node& node,
+  const std::string& where)
+{
+  if (!node.IsMap()) {
+    input_error(node, where, "user_function_name expects a map of dof to function");
+  }
+  std::map<std::string, std::string> functions;
+  for (const auto& entry : node) {
+    const std::string dof = entry.first.as<std::string>();
+    const std::string name = entry.second.as<std::string>();
+    check_user_function(entry.second, dof, name, where);
+    functions[dof] = name;
+  }
+  return functions;
+}
+
 LinearSolverOptions parse_linear_solver(const YAML::Node& node)
 {
   const std::string where = "linear_solvers";
@@ -259,14 +292,40 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
   WallBoundaryConditionOptions options;
   options.name = required<std::string>(node, "wall_boundary_condition", where);
   options.targetNames = target_names(node, where);
-  // No wall_user_data, or an empty one, is an adiabatic wall.
-  if (node["wall_user_data"] && node["wall_user_data"].size() > 0) {
-    options.userData = numbers(node["wall_user_data"], where);
+  // No wall_user_data, or an empty one, is an adiabatic wall; user_function_name
+  // maps a dof to a user function, every other key is a number.
+  const YAML::Node data = node["wall_user_data"];
+  if (data && data.size() > 0) {
+    if (!data.IsMap()) {
+      input_error(data, where, "expected a map of names to values");
+    }
+    for (const auto& entry : data) {
+      const std::string key = entry.first.as<std::string>();
+      if (key == "user_function_name") {
+        options.userFunctions = user_functions(entry.second, where);
+      }
+      else {
+        try {
+          options.userData[key] = entry.second.as<double>();
+        }
+        catch (const YAML::Exception&) {
+          input_error(entry.second, where, "expected a number");
+        }
+      }
+    }
+  }
+
+  // A temperature is either a number or a user function.
+  if (options.userData.count("temperature") && options.userFunctions.count("temperature")) {
+    input_error(data, where, "temperature is given both as a value and as a user function");
   }
 
   const std::set<std::string> keys = [&] {
     std::set<std::string> k;
     for (const auto& entry : options.userData) {
+      k.insert(entry.first);
+    }
+    for (const auto& entry : options.userFunctions) {
       k.insert(entry.first);
     }
     return k;
@@ -284,8 +343,9 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
   }
   else {
     input_error(node["wall_user_data"], where,
-                "wall_user_data must be empty (adiabatic), 'temperature', or "
-                "'heat_transfer_coefficient' and 'reference_temperature'");
+                "wall_user_data must be empty (adiabatic), 'temperature' (a value "
+                "or user_function_name), or 'heat_transfer_coefficient' and "
+                "'reference_temperature'");
   }
   return options;
 }
@@ -306,13 +366,49 @@ OutputOptions parse_output(const YAML::Node& node)
   return options;
 }
 
+// Nodal norms of the difference between a dof and a user function.
+SolutionNormOptions parse_solution_norm(const YAML::Node& node)
+{
+  const std::string where = "solution_norm";
+  check_keys(node, where,
+             {"output_frequency", "file_name", "spacing", "precision",
+              "percision", "target_name", "dof_user_function_pair"});
+
+  SolutionNormOptions options;
+  options.outputFrequency =
+    optional(node, "output_frequency", options.outputFrequency, where);
+  options.fileName = optional(node, "file_name", options.fileName, where);
+  options.spacing = optional(node, "spacing", options.spacing, where);
+  options.precision = optional(node, "percision", options.precision, where);
+  options.precision = optional(node, "precision", options.precision, where);
+  options.targetNames = target_names(node, where);
+
+  const YAML::Node pairs = node["dof_user_function_pair"];
+  if (!pairs || !pairs.IsSequence() || pairs.size() == 0) {
+    input_error(node, where, "missing list 'dof_user_function_pair'");
+  }
+  for (const YAML::Node& pair : pairs) {
+    if (!pair.IsSequence() || pair.size() != 2) {
+      input_error(pair, where, "expected a pair [dof, user function]");
+    }
+    const std::string dof = pair[0].as<std::string>();
+    const std::string name = pair[1].as<std::string>();
+    check_user_function(pair[1], dof, name, where);
+    options.dofUserFunctions.emplace_back(dof, name);
+  }
+  if (options.outputFrequency < 1) {
+    input_error(node["output_frequency"], where, "output_frequency must be positive");
+  }
+  return options;
+}
+
 RealmOptions parse_realm(const YAML::Node& node)
 {
   const std::string where = "realms";
   check_keys(node, where,
              {"name", "mesh", "use_edges", "equation_systems",
               "initial_conditions", "material_properties", "solution_options",
-              "boundary_conditions", "output"});
+              "boundary_conditions", "output", "solution_norm"});
   require_value(node, "use_edges", false, where);
 
   RealmOptions realm;
@@ -339,6 +435,9 @@ RealmOptions parse_realm(const YAML::Node& node)
   }
   if (node["output"]) {
     realm.output = parse_output(node["output"]);
+  }
+  if (node["solution_norm"]) {
+    realm.solutionNorm = parse_solution_norm(node["solution_norm"]);
   }
   return realm;
 }
@@ -508,12 +607,25 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       print_names(os, bc.targetNames);
       os << ": ";
       print_numbers(os, bc.userData);
+      for (const auto& [dof, function] : bc.userFunctions) {
+        os << " " << dof << " = " << function;
+      }
       os << "\n";
     }
     os << "    output " << r.output.fileName << " every " << r.output.frequency
        << " steps: ";
     print_names(os, r.output.variables);
     os << "\n";
+    if (!r.solutionNorm.targetNames.empty()) {
+      os << "    solution norm to " << r.solutionNorm.fileName << " every "
+         << r.solutionNorm.outputFrequency << " steps on ";
+      print_names(os, r.solutionNorm.targetNames);
+      os << ":";
+      for (const auto& [dof, function] : r.solutionNorm.dofUserFunctions) {
+        os << " " << dof << " - " << function;
+      }
+      os << "\n";
+    }
   }
 
   const TimeIntegratorOptions& t = options.timeIntegrator;

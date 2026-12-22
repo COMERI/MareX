@@ -29,10 +29,23 @@ struct Tet4Traits
   using Scv = cvfem::Tet4SCVElement;
 };
 
+struct Tet10Traits
+{
+  static constexpr stk::topology::topology_t topo = stk::topology::TET_10;
+  using Scs = cvfem::Tet10SCSElement;
+  using Scv = cvfem::Tet10SCVElement;
+};
+
 struct Tri3Traits
 {
   static constexpr stk::topology::topology_t topo = stk::topology::TRI_3;
   using Scs = cvfem::Tri3SCSElement;
+};
+
+struct Tri6Traits
+{
+  static constexpr stk::topology::topology_t topo = stk::topology::TRI_6;
+  using Scs = cvfem::Tri6SCSElement;
 };
 
 // A face:element pair of traits.
@@ -47,12 +60,14 @@ struct FaceElementPair
 template <typename... Entries>
 struct TopologyList {};
 
-using SupportedElements = TopologyList<Tet4Traits>;
+using SupportedElements = TopologyList<Tet4Traits, Tet10Traits>;
 
-using SupportedFaces = TopologyList<Tri3Traits>;
+using SupportedFaces = TopologyList<Tri3Traits, Tri6Traits>;
 
 using SupportedFaceElements =
-  TopologyList<FaceElementPair<Tri3Traits, Tet4Traits>>;
+  TopologyList<
+    FaceElementPair<Tri3Traits, Tet4Traits>,
+    FaceElementPair<Tri6Traits, Tet10Traits>>;
 
 template <typename... Traits>
 int num_face_integration_points(

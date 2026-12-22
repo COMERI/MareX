@@ -78,7 +78,8 @@ void compute_element_gradient(
 
   typename Element::ScvVolumeView scvVolume(
     ptr,
-    Element::numScvIp);
+    Element::numScvIp,
+    Element::numIpVolumes);
 
   Kokkos::parallel_for(
     Kokkos::TeamThreadRange(team, 0_entity, numElements),
@@ -132,18 +133,23 @@ void compute_element_gradient(
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
 
-        const int node = Element::ip_node(ip);
-        const double weight = scvVolume(ip) * invDualNodalVolume[node];
-
+        double gradient[Element::spatialDim] = {};
         for (int dim = 0; dim < Element::spatialDim; ++dim) {
-          double gradient = 0.0;
           for (int j = 0; j < Element::nodesPerElement; ++j) {
-            gradient +=
+            gradient[dim] +=
               scalarQ[j] *
               dndx(ip, j, dim);
           }
+        }
 
-          localGradient[node][dim] += gradient * weight;
+        for (int s = 0; s < Element::numIpVolumes; ++s) {
+
+          const int node = Element::ip_node(ip, s);
+          const double weight = scvVolume(ip, s) * invDualNodalVolume[node];
+
+          for (int dim = 0; dim < Element::spatialDim; ++dim) {
+            localGradient[node][dim] += gradient[dim] * weight;
+          }
         }
       }
 

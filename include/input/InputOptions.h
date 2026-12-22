@@ -11,6 +11,7 @@
 #include <map>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The parsed input file. Plain data: the classes that build the simulation
@@ -56,6 +57,7 @@ struct WallBoundaryConditionOptions
   std::string type;            // adiabatic, temperature or convection, from the user data
   std::vector<std::string> targetNames;
   std::map<std::string, double> userData;
+  std::map<std::string, std::string> userFunctions;  // dof to user function name
 };
 
 struct OutputOptions
@@ -63,6 +65,16 @@ struct OutputOptions
   std::string fileName;
   int frequency = 1;
   std::vector<std::string> variables;
+};
+
+struct SolutionNormOptions
+{
+  int outputFrequency = 1;
+  std::string fileName = "norms.dat";
+  int spacing = 12;
+  int precision = 6;
+  std::vector<std::string> targetNames;  // empty: no solution norm
+  std::vector<std::pair<std::string, std::string>> dofUserFunctions;
 };
 
 struct RealmOptions
@@ -78,6 +90,7 @@ struct RealmOptions
   std::map<std::string, std::vector<std::string>> pdeContributions;  // dof to terms
   std::vector<WallBoundaryConditionOptions> wallBoundaryConditions;
   OutputOptions output;
+  SolutionNormOptions solutionNorm;
 };
 
 struct TimeIntegratorOptions

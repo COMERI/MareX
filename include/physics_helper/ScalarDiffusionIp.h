@@ -13,7 +13,8 @@
 namespace mare{
 
 // Diffusive flux qDiff = -k dq/dx_j A_j at one SCS ip and its derivatives,
-// added to the element lhs and rhs; nodal k interpolated to the ip.
+// added to the element lhs and rhs of each interface the ip serves; nodal k
+// interpolated to the ip.
 template <
   typename Element,
   typename ShapeFcnView,
@@ -32,32 +33,35 @@ void scalar_diffusion_ip(
 {
   constexpr int nodesPerElement = Element::nodesPerElement;
 
-  // Left and right nodes for this ip.
-  const int il = Element::lrscv(ip, 0);
-  const int ir = Element::lrscv(ip, 1);
-
   // Conductivity at the ip.
   double kIp = 0.0;
   for (int ic = 0; ic < nodesPerElement; ++ic) {
     kIp += shapeFcn(ip, ic) * nodalConductivity[ic];
   }
 
-  double qDiff = 0.0;
-  for (int ic = 0; ic < nodesPerElement; ++ic) {
-    double lhsfacDiff = 0.0;
-    for (int j = 0; j < Element::spatialDim; ++j) {
-      lhsfacDiff += -kIp * dndx(ip, ic, j) * areaVec(ip, j);
+  for (int s = 0; s < Element::numIpInterfaces; ++s) {
+
+    // Left and right nodes for this interface.
+    const int il = Element::lrscv(ip, s, 0);
+    const int ir = Element::lrscv(ip, s, 1);
+
+    double qDiff = 0.0;
+    for (int ic = 0; ic < nodesPerElement; ++ic) {
+      double lhsfacDiff = 0.0;
+      for (int j = 0; j < Element::spatialDim; ++j) {
+        lhsfacDiff += -kIp * dndx(ip, ic, j) * areaVec(ip, s, j);
+      }
+      qDiff += lhsfacDiff * nodalScalar[ic];
+
+      // lhs; il then ir
+      lhs[il * nodesPerElement + ic] += lhsfacDiff;
+      lhs[ir * nodesPerElement + ic] -= lhsfacDiff;
     }
-    qDiff += lhsfacDiff * nodalScalar[ic];
 
-    // lhs; il then ir
-    lhs[il * nodesPerElement + ic] += lhsfacDiff;
-    lhs[ir * nodesPerElement + ic] -= lhsfacDiff;
+    // rhs; il then ir
+    rhs[il] -= qDiff;
+    rhs[ir] += qDiff;
   }
-
-  // rhs; il then ir
-  rhs[il] -= qDiff;
-  rhs[ir] += qDiff;
 }
 
 } // namespace mare

@@ -25,6 +25,7 @@ struct Tet4SCVElement
 {
   static constexpr int nodesPerElement = 4;
   static constexpr int numScvIp        = 4;
+  static constexpr int numIpVolumes    = 1;
   static constexpr int spatialDim      = 3;
 
   using ExecSpace =
@@ -51,10 +52,11 @@ struct Tet4SCVElement
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
-  // SCV volumes: [SCV integration point]
+  // SCV volumes: [SCV integration point][volume]
   using ScvVolumeView =
     Kokkos::View<
-      double*,
+      double**,
+      Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
@@ -91,7 +93,8 @@ struct Tet4SCVElement
   scv_volume_scratch_size()
   {
     return sizeof(double)
-      * numScvIp;
+      * numScvIp
+      * numIpVolumes;
   }
 
   static constexpr std::size_t
@@ -143,11 +146,11 @@ struct Tet4SCVElement
       {0, 1, 3},   // node 2
       {2, 1, 0}};  // node 3
 
-    // scvVolume is indexed by integration point. The SCV for integration
-    // point `ip` is the one belonging to node ip_node(ip).
+    // scvVolume is indexed by integration point and volume. The SCV of
+    // integration point ip is the one belonging to node ip_node(ip, 0).
     for (int ip = 0; ip < numScvIp; ++ip) {
 
-      const int n = ip_node(ip);
+      const int n = ip_node(ip, 0);
 
       const int a = nbr[n][0];
       const int b = nbr[n][1];
@@ -172,7 +175,7 @@ struct Tet4SCVElement
         hex[7][d] = (xn + xb + xc) / 3.0;
       }
 
-      scvVolume(ip) = detail::hex8_volume(hex);
+      scvVolume(ip, 0) = detail::hex8_volume(hex);
     }
   }
 
@@ -228,7 +231,7 @@ struct Tet4SCVElement
   {
     for (int ip = 0; ip < numScvIp; ++ip) {
 
-      const int node = ip_node(ip);
+      const int node = ip_node(ip, 0);
 
       double shape[nodesPerElement];
 
@@ -260,14 +263,17 @@ struct Tet4SCVElement
     return nodeLoc[node][dim];
   }
 
-  // ipNodeMap: maps each SCV integration point to the element node that
-  // owns it, i.e. ipNodeMap[ip] = node.
+  // ip_node: the element node of volume s of SCV integration point ip; each
+  // ip has one volume (s = 0), the SCV of the node that owns it.
   //
   // The table is a local array, so this function is callable from device code.
   KOKKOS_FUNCTION
   static int ip_node(
-    const int ip)
+    const int ip,
+    const int s)
   {
+    (void)s;
+
     const int ipNodeMap[numScvIp] = {0, 1, 2, 3};
 
     return ipNodeMap[ip];

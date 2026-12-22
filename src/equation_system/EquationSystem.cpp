@@ -8,6 +8,7 @@
 #include "equation_system/EquationSystem.h"
 
 #include "algorithm/SolverAlgDriver.h"
+#include "boundary_data/BoundaryData.h"
 #include "env/MareXEnv.h"
 #include "linear_system/LinearSystem.h"
 #include "simulation/Realm.h"
@@ -23,6 +24,7 @@
 
 #include <iomanip>
 #include <ostream>
+#include <utility>
 
 namespace mare{
 
@@ -35,6 +37,30 @@ EquationSystem::EquationSystem(
 }
 
 EquationSystem::~EquationSystem() = default;
+
+void
+EquationSystem::add_boundary_data(std::unique_ptr<BoundaryData> data)
+{
+  boundaryData_.push_back(std::move(data));
+}
+
+void
+EquationSystem::populate_boundary_data(const double time)
+{
+  for (const auto& data : boundaryData_) {
+    data->execute(time);
+  }
+}
+
+void
+EquationSystem::pre_timestep_work(const double time)
+{
+  for (const auto& data : boundaryData_) {
+    if (data->time_dependent()) {
+      data->execute(time);
+    }
+  }
+}
 
 void
 EquationSystem::register_solution(

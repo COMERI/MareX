@@ -70,6 +70,8 @@ set(APP_SOURCES
     src/env/MareXEnv.cpp
     src/input/InputOptions.cpp
     src/initial_condition/ConstantInitialCondition.cpp
+    src/boundary_data/ConstantBoundaryData.cpp
+    src/boundary_data/UserFunctionBoundaryData.cpp
     src/property/ConstantMaterialProperty.cpp
     src/simulation/Mesh.cpp
     src/simulation/Realm.cpp
@@ -88,6 +90,9 @@ set(APP_SOURCES
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
+    src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
+    src/user_function/NodalUserFunction.cpp
+    src/post_processing/SolutionNormPostProcessing.cpp
 )
 
 add_executable(mare
@@ -108,6 +113,28 @@ target_link_libraries(mare
         ${MARE_LIBRARIES}
 )
 
+
+# Unit-cube Tet4/Tet10 mesh generator (tools/mesh); the test meshes are in mesh/, so it is off by default
+option(MARE_BUILD_MESH_TOOLS "Build the mesh generator gen_cube" OFF)
+message(STATUS "MARE_BUILD_MESH_TOOLS = ${MARE_BUILD_MESH_TOOLS}")
+
+if(MARE_BUILD_MESH_TOOLS)
+
+    add_executable(gen_cube
+        tools/mesh/gen_cube.cpp
+    )
+
+    target_include_directories(gen_cube
+        PRIVATE
+            ${MARE_INCLUDE_DIRS}
+    )
+
+    target_link_libraries(gen_cube
+        PRIVATE
+            ${MARE_LIBRARIES}
+    )
+
+endif()
 
 #
 # Unit-test helper function
@@ -218,6 +245,16 @@ add_test(
 
 set_tests_properties(cvfem_heat_conduction_solve_np2 PROPERTIES PROCESSORS 2)
 
+# element geometry (single elements)
+add_cvfem_unit_test(cvfem_element_geometry_unit_test
+    tests/unit/ElementGeometryTest.cpp
+)
+
+add_test(
+    NAME cvfem_element_geometry
+    COMMAND cvfem_element_geometry_unit_test
+)
+
 # input file parsing
 add_cvfem_unit_test(cvfem_input_options_unit_test
     tests/unit/InputOptionsTest.cpp
@@ -265,3 +302,36 @@ add_mare_regression_test(cvfemHC 2 1.0e-10)
 # the same, with a lumped mass
 add_mare_regression_test(cvfemHCLumped 1 1.0e-10)
 add_mare_regression_test(cvfemHCLumped 2 1.0e-10)
+
+# Runs mare on tests/integrated/<template>/<template>.i over a mesh series
+# (each refining the previous by 2), compares the final Loo, L1 and L2 with
+# <name>.norms.gold to a relative tolerance and requires the finest-pair
+# orders to reach a minimum (tests/integrated/convergence.sh).
+function(add_mare_convergence_test name template np tolerance min_order)
+
+    set(test_dir ${CMAKE_CURRENT_BINARY_DIR}/tests/integrated/${template}/${name}_np${np})
+    file(MAKE_DIRECTORY ${test_dir})
+    file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/mesh ${test_dir}/mesh SYMBOLIC)
+
+    set(source_dir ${CMAKE_CURRENT_SOURCE_DIR}/tests/integrated/${template})
+
+    add_test(
+        NAME ${name}_np${np}
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integrated/convergence.sh
+                ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np}
+                $<TARGET_FILE:mare> ${source_dir}/${template}.i ${name}
+                ${source_dir}/${name}.norms.gold ${tolerance} ${min_order}
+                ${ARGN}
+        WORKING_DIRECTORY ${test_dir}
+    )
+
+    set_tests_properties(${name}_np${np} PROPERTIES PROCESSORS ${np})
+
+endfunction()
+
+# order of convergence of the steady manufactured solution on a perturbed unit cube (vertices moved by
+# up to 0.2 h at N = 8) and its uniform refinements (gen_cube <N> <tet4|tet10> <file> 0.2 1 8)
+add_mare_convergence_test(cvfemHCMMSConvTet4 cvfemHCMMSConvergence 4 1.0e-8 1.8
+    cube_tet4_8_perturbed cube_tet4_16_perturbed cube_tet4_32_perturbed)
+add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
+    cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)

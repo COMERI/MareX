@@ -100,6 +100,7 @@ void assemble_face_flux(
   typename FaceElement::AreaVecView areaVec(
     ptr,
     numFaceIp,
+    FaceElement::numIpInterfaces,
     spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
@@ -179,25 +180,6 @@ void assemble_face_flux(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        const int nearestNode =
-          Element::template face_ip_node<FaceElement>(faceOrdinal, ip);
-
-        double aMag = 0.0;
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          aMag += areaVec(ip, dim) * areaVec(ip, dim);
-        }
-        aMag = Kokkos::sqrt(aMag);
-
-        // 1/L = sum_faceNodes dN/dx_j A_j / |A|
-        double inverseLength = 0.0;
-        for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-          const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-          for (int dim = 0; dim < spatialDim; ++dim) {
-            inverseLength += dndx(ip, node, dim) * areaVec(ip, dim);
-          }
-        }
-        inverseLength /= aMag;
-
         // Conductivity, temperature and specified temperature at the ip.
         double conductivity = 0.0;
         double temperatureBip = 0.0;
@@ -209,34 +191,57 @@ void assemble_face_flux(
           temperatureBcBip += shapeFcn(ip, faceNode) * faceTemperatureBc[faceNode];
         }
 
-        // lambda |A|
-        const double penalty =
-          penaltyFactor * conductivity * inverseLength * aMag;
+        for (int s = 0; s < FaceElement::numIpInterfaces; ++s) {
 
-        // intFlux = -k dT/dx_j A_j + lambda (T_bip - Tspec_bip) |A|
-        double intFlux = penalty * (temperatureBip - temperatureBcBip);
+          const int nearestNode =
+            Element::template face_ip_node<FaceElement>(faceOrdinal, ip, s);
 
-        for (int node = 0; node < nodesPerElement; ++node) {
-          double dndxDotArea = 0.0;
+          // Signed area magnitude of this interface.
+          double aMag = 0.0;
           for (int dim = 0; dim < spatialDim; ++dim) {
-            dndxDotArea += dndx(ip, node, dim) * areaVec(ip, dim);
+            aMag += areaVec(ip, s, dim) * areaVec(ip, s, dim);
           }
-          intFlux -= conductivity * dndxDotArea * nodalTemperature[node];
+          aMag = Kokkos::sqrt(aMag) * FaceElement::area_sign(ip, s);
 
-          // element-based gradient
-          lhs[nearestNode * nodesPerElement + node] -=
-            conductivity * dndxDotArea;
+          // 1/L = sum_faceNodes dN/dx_j A_j / |A|
+          double inverseLength = 0.0;
+          for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
+            const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
+            for (int dim = 0; dim < spatialDim; ++dim) {
+              inverseLength += dndx(ip, node, dim) * areaVec(ip, s, dim);
+            }
+          }
+          inverseLength /= aMag;
+
+          // lambda |A|
+          const double penalty =
+            penaltyFactor * conductivity * inverseLength * aMag;
+
+          // intFlux = -k dT/dx_j A_j + lambda (T_bip - Tspec_bip) |A|
+          double intFlux = penalty * (temperatureBip - temperatureBcBip);
+
+          for (int node = 0; node < nodesPerElement; ++node) {
+            double dndxDotArea = 0.0;
+            for (int dim = 0; dim < spatialDim; ++dim) {
+              dndxDotArea += dndx(ip, node, dim) * areaVec(ip, s, dim);
+            }
+            intFlux -= conductivity * dndxDotArea * nodalTemperature[node];
+
+            // element-based gradient
+            lhs[nearestNode * nodesPerElement + node] -=
+              conductivity * dndxDotArea;
+          }
+
+          // face-based penalty
+          for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
+            const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
+            lhs[nearestNode * nodesPerElement + node] +=
+              penalty * shapeFcn(ip, faceNode);
+          }
+
+          // residual
+          rhs[nearestNode] -= intFlux;
         }
-
-        // face-based penalty
-        for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-          const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-          lhs[nearestNode * nodesPerElement + node] +=
-            penalty * shapeFcn(ip, faceNode);
-        }
-
-        // residual
-        rhs[nearestNode] -= intFlux;
       }
 
       // Add the face contribution into the linear system.
