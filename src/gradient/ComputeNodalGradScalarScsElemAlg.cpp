@@ -71,6 +71,7 @@ void compute_element_gradient(
   typename Element::AreaVecView areaVec(
     ptr,
     Element::numScsIp,
+    Element::numIpInterfaces,
     Element::spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
@@ -133,22 +134,25 @@ void compute_element_gradient(
 
       for (int ip = 0; ip < Element::numScsIp; ++ip) {
 
-        // left/right nodes
-        const int nodeL = Element::lrscv(ip, 0);
-        const int nodeR = Element::lrscv(ip, 1);
-
-        const double weightL = invDualNodalVolume[nodeL];
-        const double weightR = invDualNodalVolume[nodeR];
-
         double tScsIp = 0.0;
         for (int  ic = 0; ic < Element::nodesPerElement; ++ic) {
           tScsIp += scalarQ[ic] * shapeFcn(ip, ic);
         }
 
-        for (int dim = 0; dim < Element::spatialDim; ++dim) {
-          const double tScsIpAreaVec = tScsIp * areaVec(ip, dim);
-          localGradient[nodeL][dim] += tScsIpAreaVec * weightL;
-          localGradient[nodeR][dim] -= tScsIpAreaVec * weightR;
+        for (int s = 0; s < Element::numIpInterfaces; ++s) {
+
+          // left/right nodes
+          const int nodeL = Element::lrscv(ip, s, 0);
+          const int nodeR = Element::lrscv(ip, s, 1);
+
+          const double weightL = invDualNodalVolume[nodeL];
+          const double weightR = invDualNodalVolume[nodeR];
+
+          for (int dim = 0; dim < Element::spatialDim; ++dim) {
+            const double tScsIpAreaVec = tScsIp * areaVec(ip, s, dim);
+            localGradient[nodeL][dim] += tScsIpAreaVec * weightL;
+            localGradient[nodeR][dim] -= tScsIpAreaVec * weightR;
+          }
         }
       }
 

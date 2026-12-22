@@ -13,6 +13,7 @@
 #include "gradient/ComputeNodalVolumeDriver.h"
 #include "gradient/ComputeNodalVolumeScvElemAlg.h"
 #include "initial_condition/ConstantInitialCondition.h"
+#include "post_processing/SolutionNormPostProcessing.h"
 #include "property/ConstantMaterialProperty.h"
 #include "simulation/Mesh.h"
 
@@ -98,6 +99,7 @@ Realm::setup()
   setup_bc_fields();
   setup_property();
   setup_initial_conditions();
+  setup_post_processing();
 }
 
 void
@@ -110,7 +112,9 @@ Realm::initialize(const double startTime)
   initialize_linear_systems();
   setup_interior_algorithms();
   setup_bc();
+  populate_boundary_data(startTime);
   initialize_connectivity();
+  initialize_post_processing();
   create_output_mesh(startTime);
 
   MareXEnv::self().marexOutputP0()
@@ -203,6 +207,15 @@ Realm::setup_initial_conditions()
 }
 
 void
+Realm::setup_post_processing()
+{
+  if (!options_.solutionNorm.targetNames.empty()) {
+    solutionNorm_ = std::make_unique<SolutionNormPostProcessing>(
+      *this, options_.solutionNorm, get_parts(options_.solutionNorm.targetNames));
+  }
+}
+
+void
 Realm::populate_mesh()
 {
   mesh_->populate();
@@ -265,10 +278,26 @@ Realm::setup_bc()
 }
 
 void
+Realm::populate_boundary_data(const double startTime)
+{
+  for (auto& system : systems_) {
+    system->populate_boundary_data(startTime);
+  }
+}
+
+void
 Realm::initialize_connectivity()
 {
   for (auto& system : systems_) {
     system->initialize_connectivity();
+  }
+}
+
+void
+Realm::initialize_post_processing()
+{
+  if (solutionNorm_) {
+    solutionNorm_->initialize();
   }
 }
 
@@ -278,6 +307,14 @@ Realm::create_output_mesh(const double startTime)
   if (!options_.output.fileName.empty()) {
     mesh_->create_output(options_.output.fileName, options_.output.variables);
     mesh_->write_output(startTime);
+  }
+}
+
+void
+Realm::pre_timestep_work(const double time)
+{
+  for (auto& system : systems_) {
+    system->pre_timestep_work(time);
   }
 }
 
@@ -331,6 +368,14 @@ Realm::update_states()
       fieldNp1.field_of_state(stk::mesh::StateN),
       stk::mesh::selectField(fieldNp1),
       stk::ngp::ExecSpace());
+  }
+}
+
+void
+Realm::post_process(const int step, const double time)
+{
+  if (solutionNorm_) {
+    solutionNorm_->execute(step, time);
   }
 }
 

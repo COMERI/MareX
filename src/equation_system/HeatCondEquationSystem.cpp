@@ -9,6 +9,8 @@
 
 #include "algorithm/AlgorithmType.h"
 #include "algorithm/SolverAlgDriver.h"
+#include "boundary_data/ConstantBoundaryData.h"
+#include "boundary_data/UserFunctionBoundaryData.h"
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
 #include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
@@ -17,14 +19,14 @@
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
 #include "gradient/ComputeNodalGradScalarScsElemAlg.h"
 #include "simulation/Realm.h"
+#include "source/AssembleSteadyThermal3dSrcScvElemAlg.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 
 #include <Kokkos_Core.hpp>
 
 #include <stk_io/IossBridge.hpp>
-#include <stk_mesh/base/FieldBLAS.hpp>
-#include <stk_mesh/base/Selector.hpp>
 
+#include <memory>
 #include <stdexcept>
 
 namespace mare{
@@ -61,6 +63,9 @@ HeatCondEquationSystem::HeatCondEquationSystem(
     else if (term == "lumped_time_diffusion") {
       ++numTimeTerms;
       ++numDiffusionTerms;
+    }
+    else if (term == "steady_3d_thermal") {
+      // manufactured-solution source
     }
     else {
       throw std::runtime_error(
@@ -155,6 +160,10 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
         INTERIOR, part, realm_.coordinates(), *density_, *specificHeat_,
         *conductivity_, *temperature_, realm_.time_step(), true);
     }
+    else if (term == "steady_3d_thermal") {
+      driver_->add_algorithm<AssembleSteadyThermal3dSrcScvElemAlg>(
+        INTERIOR, part, realm_.coordinates());
+    }
   }
 
   // Projected nodal gradient; interior SCS contribution.
@@ -173,9 +182,18 @@ HeatCondEquationSystem::register_wall_bc(
   const WallBoundaryConditionOptions& bc)
 {
   if (bc.type == "temperature") {
-    // Weak implementation (penalty-based); specified temperature set on the device.
-    stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-      bc.userData.at("temperature"), *temperatureBc_, stk::mesh::Selector(*part));
+    // Weak implementation (penalty-based); specified temperature, a value or
+    // a user function, set by populate_boundary_data.
+    const auto function = bc.userFunctions.find("temperature");
+    if (function != bc.userFunctions.end()) {
+      add_boundary_data(std::make_unique<UserFunctionBoundaryData>(
+        realm_.bulk(), realm_.coordinates(), *temperatureBc_, *part,
+        function->first, function->second));
+    }
+    else {
+      add_boundary_data(std::make_unique<ConstantBoundaryData>(
+        *temperatureBc_, *part, bc.userData.at("temperature")));
+    }
 
     driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
       WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
@@ -188,13 +206,11 @@ HeatCondEquationSystem::register_wall_bc(
   }
   else {
     if (bc.type == "convection") {
-      // h*(T-Tref) contribution; h and Tref set on the device.
-      stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-        bc.userData.at("heat_transfer_coefficient"), *heatTransferCoeff_,
-        stk::mesh::Selector(*part));
-      stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-        bc.userData.at("reference_temperature"), *referenceTemperature_,
-        stk::mesh::Selector(*part));
+      // h*(T-Tref) contribution; h and Tref set by populate_boundary_data.
+      add_boundary_data(std::make_unique<ConstantBoundaryData>(
+        *heatTransferCoeff_, *part, bc.userData.at("heat_transfer_coefficient")));
+      add_boundary_data(std::make_unique<ConstantBoundaryData>(
+        *referenceTemperature_, *part, bc.userData.at("reference_temperature")));
 
       driver_->add_algorithm<AssembleConvectionScsWallAlg>(
         WALL_HF, part, realm_.coordinates(), *temperature_, *heatTransferCoeff_,

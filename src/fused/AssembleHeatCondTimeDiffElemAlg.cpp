@@ -90,6 +90,7 @@ void assemble_element_time_diff(
   typename ScsElement::AreaVecView areaVec(
     ptr,
     ScsElement::numScsIp,
+    ScsElement::numIpInterfaces,
     ScsElement::spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
@@ -111,7 +112,8 @@ void assemble_element_time_diff(
 
   typename ScvElement::ScvVolumeView scvVolume(
     ptr,
-    ScvElement::numScvIp);
+    ScvElement::numScvIp,
+    ScvElement::numIpVolumes);
 
   ptr += scvVolumeBytes / sizeof(double);
 
@@ -200,7 +202,7 @@ void assemble_element_time_diff(
 
       for (int ip = 0; ip < ScvElement::numScvIp; ++ip) {
         heat_cond_time_ip<ScvElement>(
-          ip, scvShapeFcn, scvVolume(ip), nodalDensity, nodalSpecificHeat,
+          ip, scvShapeFcn, scvVolume, nodalDensity, nodalSpecificHeat,
           nodalTemperatureNp1, nodalTemperatureN, dt, lhs, rhs);
       }
 

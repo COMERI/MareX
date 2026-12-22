@@ -72,6 +72,7 @@ void assemble_face_convection(
   typename FaceElement::AreaVecView areaVec(
     ptr,
     numFaceIp,
+    FaceElement::numIpInterfaces,
     spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
@@ -134,15 +135,6 @@ void assemble_face_convection(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // Node that owns this integration point.
-        const int nearestNode = FaceElement::ip_node(ip);
-
-        double aMag = 0.0;
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          aMag += areaVec(ip, dim) * areaVec(ip, dim);
-        }
-        aMag = Kokkos::sqrt(aMag);
-
         // Interpolate to the integration point.
         double temperatureBip = 0.0;
         double heatTransferCoeffBip = 0.0;
@@ -154,14 +146,27 @@ void assemble_face_convection(
           referenceTemperatureBip += r * nodalReferenceTemperature[ic];
         }
 
-        // h |A|
-        const double hArea = heatTransferCoeffBip * aMag;
+        for (int s = 0; s < FaceElement::numIpInterfaces; ++s) {
 
-        for (int ic = 0; ic < nodesPerFace; ++ic) {
-          lhs[nearestNode * nodesPerFace + ic] += hArea * shapeFcn(ip, ic);
+          // Node that owns this interface.
+          const int nearestNode = FaceElement::ip_node(ip, s);
+
+          // Signed area magnitude of this interface.
+          double aMag = 0.0;
+          for (int dim = 0; dim < spatialDim; ++dim) {
+            aMag += areaVec(ip, s, dim) * areaVec(ip, s, dim);
+          }
+          aMag = Kokkos::sqrt(aMag) * FaceElement::area_sign(ip, s);
+
+          // h |A|
+          const double hArea = heatTransferCoeffBip * aMag;
+
+          for (int ic = 0; ic < nodesPerFace; ++ic) {
+            lhs[nearestNode * nodesPerFace + ic] += hArea * shapeFcn(ip, ic);
+          }
+
+          rhs[nearestNode] -= hArea * (temperatureBip - referenceTemperatureBip);
         }
-
-        rhs[nearestNode] -= hArea * (temperatureBip - referenceTemperatureBip);
       }
 
       // Add the face contribution into the linear system.

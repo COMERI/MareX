@@ -16,6 +16,7 @@
 #include <iosfwd>
 #include <memory>
 #include <string>
+#include <vector>
 
 // One set of equations and its linear system. The base owns the linear
 // system, its solver algorithm driver, the node-to-row field and the
@@ -29,13 +30,16 @@
 //     initialize_linear_system()
 //     register_interior_algorithm(part)     each interior part
 //     register_wall_bc(part, bc)            each wall sideblock
+//     populate_boundary_data(time)          every boundary data, start time
 //     initialize_connectivity()
 //   each time step:
+//     pre_timestep_work(time)               at the new time
 //     solve_and_update()
 //     provide_norm()                        for the log and regression tests
 
 namespace mare{
 
+class BoundaryData;
 class LinearSystem;
 class Realm;
 class SolverAlgDriver;
@@ -63,7 +67,15 @@ public:
     stk::mesh::Part* part,
     const WallBoundaryConditionOptions& bc) = 0;
 
+  // Every boundary data at the start time, once.
+  void populate_boundary_data(const double time);
+
   void initialize_connectivity();
+
+  // Work before a time step's solve at the new time; the base sets the
+  // time-dependent boundary data again. A derived system that overrides it
+  // calls the base.
+  virtual void pre_timestep_work(const double time);
 
   // The system's nonlinear iterations for this time step: assemble the
   // residual, solve for the increment, solution += increment.
@@ -113,8 +125,14 @@ protected:
   // Wall time (s) of work around the solve, e.g. nodal gradients.
   double timeMisc_ = 0.0;
 
+  // Boundary fields set at the start and, if time dependent, before every
+  // step; registered in register_wall_bc.
+  std::vector<std::unique_ptr<BoundaryData>> boundaryData_;
+
   // Called by solve_and_update after each solution += increment.
   virtual void post_update() {}
+
+  void add_boundary_data(std::unique_ptr<BoundaryData> data);
 
   // The solution and increment fields of the dof; declares <dofName>_local_ids
   // (row and column local ids) on the parts.

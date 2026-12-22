@@ -1,0 +1,70 @@
+/*------------------------------------------------------------------------*/
+/*  Copyright 2026 COMERI.                                                */
+/*  This software is released under the license detailed                  */
+/*  in the file, LICENSE, which is located in the top-level MareX         */
+/*  directory structure                                                   */
+/*------------------------------------------------------------------------*/
+
+#ifndef SOLUTION_NORM_POST_PROCESSING_H
+#define SOLUTION_NORM_POST_PROCESSING_H
+
+#include "input/InputOptions.h"
+
+#include <stk_mesh/base/BulkData.hpp>
+#include <stk_mesh/base/Field.hpp>
+#include <stk_mesh/base/MetaData.hpp>
+#include <stk_mesh/base/Part.hpp>
+
+#include <vector>
+
+// Nodal error norms of each dof against its user function (exact solution)
+// over the locally owned nodes of the target parts, on the device: with
+// e = dof - exact and N nodes,
+//   Loo = max |e|,  L1 = sum |e| / N,  L2 = sqrt(sum e^2 / N).
+// Fields <dof>_exact and <dof>_error hold the exact solution and the error
+// (output variables if requested). Rank 0 writes one line per dof every
+// output_frequency steps to the file.
+
+namespace mare{
+
+class Realm;
+
+class SolutionNormPostProcessing
+{
+public:
+
+  // Before populate: declare the exact and error fields on the parts.
+  SolutionNormPostProcessing(
+    Realm& realm,
+    const SolutionNormOptions& options,
+    const stk::mesh::PartVector& parts);
+
+  // After populate: find the dof fields and write the file header.
+  void initialize();
+
+  // The norms, if the step is a multiple of the output frequency.
+  void execute(const int step, const double time);
+
+private:
+
+  Realm& realm_;
+
+  const SolutionNormOptions options_;
+
+  const stk::mesh::PartVector parts_;
+
+  struct DofNorm
+  {
+    std::string dofName;
+    std::string functionName;
+    stk::mesh::Field<double>* dof = nullptr;
+    stk::mesh::Field<double>* exact = nullptr;
+    stk::mesh::Field<double>* error = nullptr;
+  };
+
+  std::vector<DofNorm> norms_;
+};
+
+} // namespace mare
+
+#endif

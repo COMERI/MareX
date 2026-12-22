@@ -13,13 +13,14 @@
 namespace mare{
 
 // rho cp dT/dt (backward Euler) at one SCV ip, added to the element lhs and
-// rhs; the shape-function table decides lumped (shifted) or consistent.
-template <typename Element, typename ShapeFcnView>
+// rhs of each volume the ip serves; the shape-function table decides lumped
+// (shifted) or consistent.
+template <typename Element, typename ShapeFcnView, typename ScvVolumeView>
 KOKKOS_INLINE_FUNCTION
 void heat_cond_time_ip(
   const int ip,
   const ShapeFcnView& shapeFcn,
-  const double scvVolume,
+  const ScvVolumeView& scvVolume,
   const double* nodalDensity,
   const double* nodalSpecificHeat,
   const double* nodalTemperatureNp1,
@@ -29,9 +30,6 @@ void heat_cond_time_ip(
   double* rhs)
 {
   constexpr int nodesPerElement = Element::nodesPerElement;
-
-  // Node that owns this SCV.
-  const int nn = Element::ip_node(ip);
 
   double rhoIp = 0.0;
   double cpIp = 0.0;
@@ -45,13 +43,19 @@ void heat_cond_time_ip(
     tNIp += r * nodalTemperatureN[ic];
   }
 
-  const double massFac = rhoIp * cpIp * scvVolume / dt;
+  for (int s = 0; s < Element::numIpVolumes; ++s) {
 
-  for (int ic = 0; ic < nodesPerElement; ++ic) {
-    lhs[nn * nodesPerElement + ic] += massFac * shapeFcn(ip, ic);
+    // Node that owns this volume.
+    const int nn = Element::ip_node(ip, s);
+
+    const double massFac = rhoIp * cpIp * scvVolume(ip, s) / dt;
+
+    for (int ic = 0; ic < nodesPerElement; ++ic) {
+      lhs[nn * nodesPerElement + ic] += massFac * shapeFcn(ip, ic);
+    }
+
+    rhs[nn] -= massFac * (tNp1Ip - tNIp);
   }
-
-  rhs[nn] -= massFac * (tNp1Ip - tNIp);
 }
 
 } // namespace mare

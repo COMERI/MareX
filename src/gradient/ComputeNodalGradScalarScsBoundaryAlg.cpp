@@ -69,6 +69,7 @@ void compute_face_gradient(
   typename Element::AreaVecView areaVec(
     ptr,
     Element::numScsIp,
+    Element::numIpInterfaces,
     Element::spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
@@ -131,18 +132,21 @@ void compute_face_gradient(
 
       for (int ip = 0; ip < Element::numScsIp; ++ip) {
 
-        // The node that owns this integration point.
-        const int iNode = Element::ip_node(ip);
-
-        const double weight = invDualNodalVolume[iNode];
-
         double qScsIp = 0.0;
         for (int ic = 0; ic < Element::nodesPerElement; ++ic) {
           qScsIp += scalarQ[ic] * shapeFcn(ip, ic);
         }
 
-        for (int dim = 0; dim < Element::spatialDim; ++dim) {
-          localGradient[iNode][dim] += qScsIp * areaVec(ip, dim) * weight;
+        for (int s = 0; s < Element::numIpInterfaces; ++s) {
+
+          // The node that owns this interface.
+          const int iNode = Element::ip_node(ip, s);
+
+          const double weight = invDualNodalVolume[iNode];
+
+          for (int dim = 0; dim < Element::spatialDim; ++dim) {
+            localGradient[iNode][dim] += qScsIp * areaVec(ip, s, dim) * weight;
+          }
         }
       }
 

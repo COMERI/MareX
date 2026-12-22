@@ -161,6 +161,77 @@ main()
          }()),
     "unknown option 'pde_contribution'");
 
+  // Manufactured solution: a wall temperature from a user function and the
+  // solution norm.
+  const mare::SimulationOptions mms =
+    mare::parse_input_file(std::string(MARE_SOURCE_DIR) + "/tests/integrated/cvfemHCMMSConvergence/cvfemHCMMSConvergence.i");
+  const mare::RealmOptions& mmsRealm = mms.realms[0];
+  check(mmsRealm.wallBoundaryConditions.size() == 1
+          && mmsRealm.wallBoundaryConditions[0].type == "temperature"
+          && mmsRealm.wallBoundaryConditions[0].userFunctions.at("temperature")
+               == "steady_3d_thermal"
+          && mmsRealm.wallBoundaryConditions[0].userData.empty(),
+        "user function wall temperature");
+  check(mmsRealm.solutionNorm.targetNames == std::vector<std::string>{"block_1"}
+          && mmsRealm.solutionNorm.dofUserFunctions.size() == 1
+          && mmsRealm.solutionNorm.dofUserFunctions[0].first == "temperature"
+          && mmsRealm.solutionNorm.dofUserFunctions[0].second == "steady_3d_thermal"
+          && mmsRealm.solutionNorm.fileName == "cube_tet4_8_perturbed.dat"
+          && mmsRealm.solutionNorm.precision == 15,
+        "solution norm");
+
+  const std::string userWall =
+    "      systems:\n"
+    "        - HeatConduction:\n"
+    "            name: hc\n"
+    "    boundary_conditions:\n"
+    "      - wall_boundary_condition: w1\n"
+    "        target_name: s1\n"
+    "        wall_user_data:\n"
+    "          user_function_name:\n"
+    "            temperature: steady_3d_thermal\n";
+  const std::string systems =
+    "      systems:\n        - HeatConduction:\n            name: hc\n";
+  mare::parse_input_string(with(systems, userWall));
+  check_rejected(
+    with(systems, [&] {
+      std::string bad = userWall;
+      bad.replace(bad.find("steady_3d_thermal"), 17, "steady_2d_thermal");
+      return bad;
+    }()),
+    "unknown user function 'steady_2d_thermal'");
+  check_rejected(
+    with(systems, [&] {
+      std::string bad = userWall;
+      bad.replace(bad.find("temperature: steady_3d_thermal"), 11, "pressure");
+      return bad;
+    }()),
+    "unknown user function 'steady_3d_thermal' for pressure");
+  check_rejected(
+    with(systems, userWall + "          temperature: 300.0\n"),
+    "both as a value and as a user function");
+
+  const std::string norm =
+    "      systems:\n"
+    "        - HeatConduction:\n"
+    "            name: hc\n"
+    "    solution_norm:\n"
+    "      target_name: block_1\n"
+    "      dof_user_function_pair:\n"
+    "        - [temperature, steady_3d_thermal]\n";
+  const mare::SimulationOptions withNorm =
+    mare::parse_input_string(with(systems, norm));
+  check(withNorm.realms[0].solutionNorm.outputFrequency == 1
+          && withNorm.realms[0].solutionNorm.fileName == "norms.dat",
+        "solution norm defaults");
+  check_rejected(
+    with(systems, [&] {
+      std::string bad = norm;
+      bad.replace(bad.find("[temperature, steady_3d_thermal]"), 32, "[temperature]");
+      return bad;
+    }()),
+    "expected a pair");
+
   std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
   return failures == 0 ? 0 : 1;
 }

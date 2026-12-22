@@ -40,6 +40,10 @@ TimeIntegrator::run()
     log << "step " << step << ", time " << std::scientific
         << std::setprecision(6) << time << std::endl;
 
+    for (Realm* realm : realms_) {
+      realm->pre_timestep_work(time);
+    }
+
     double meanNorm = 0.0;
     for (Realm* realm : realms_) {
       realm->advance();
@@ -52,6 +56,7 @@ TimeIntegrator::run()
         << step << " " << time << std::endl;
 
     for (Realm* realm : realms_) {
+      realm->post_process(step, time);
       realm->output(step, time);
       realm->update_states();
     }

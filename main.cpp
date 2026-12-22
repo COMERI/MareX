@@ -12,6 +12,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <stk_util/parallel/Parallel.hpp>
+#include <stk_util/parallel/ParallelReduce.hpp>
 
 #include <chrono>
 #include <exception>
@@ -88,8 +89,15 @@ main(int argc, char** argv)
         const double elapsed =
           std::chrono::duration<double>(
             std::chrono::steady_clock::now() - start).count();
+
+        // each rank's elapsed time summed over the ranks (rank-seconds)
+        double summed = 0.0;
+        stk::all_reduce_sum(comm, &elapsed, &summed, 1);
+
         log << "MareX: done in " << std::defaultfloat << elapsed << " s"
             << std::endl;
+        log << "MareX: summed over " << env.parallel_size() << " rank(s): "
+            << summed << " s" << std::endl;
       }
       catch (const std::exception& e) {
         // Every rank reports, since an error may occur on one rank only.

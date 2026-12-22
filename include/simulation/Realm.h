@@ -32,6 +32,7 @@ class EquationSystem;
 class InitialCondition;
 class MaterialProperty;
 class Mesh;
+class SolutionNormPostProcessing;
 
 class Realm
 {
@@ -52,6 +53,9 @@ public:
   // output.
   void initialize(const double startTime);
 
+  // Work before a time step at the new time (time-dependent boundary data).
+  void pre_timestep_work(const double time);
+
   // The nonlinear iterations of one time step.
   void advance();
 
@@ -63,6 +67,9 @@ public:
 
   // Old states for the next step: N = NP1 for every two-state field.
   void update_states();
+
+  // Post processing (solution norms) after a step.
+  void post_process(const int step, const double time);
 
   // Output if the step is a multiple of the output frequency.
   void output(const int step, const double time);
@@ -99,6 +106,8 @@ private:
 
   std::vector<std::unique_ptr<InitialCondition>> initialConditions_;
 
+  std::unique_ptr<SolutionNormPostProcessing> solutionNorm_;
+
   stk::mesh::PartVector interiorParts_;
 
   // Each wall sideblock and its boundary condition.
@@ -118,6 +127,7 @@ private:
   void setup_bc_fields();
   void setup_property();
   void setup_initial_conditions();
+  void setup_post_processing();
 
   // initialize(): after the mesh is populated.
   void populate_mesh();
@@ -127,7 +137,9 @@ private:
   void initialize_linear_systems();
   void setup_interior_algorithms();
   void setup_bc();
+  void populate_boundary_data(const double startTime);
   void initialize_connectivity();
+  void initialize_post_processing();
   void create_output_mesh(const double startTime);
 };
 

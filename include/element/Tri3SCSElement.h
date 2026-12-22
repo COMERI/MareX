@@ -25,6 +25,7 @@ struct Tri3SCSElement
 {
   static constexpr int nodesPerElement = 3;
   static constexpr int numScsIp        = 3;
+  static constexpr int numIpInterfaces = 1;
   static constexpr int spatialDim      = 3;
 
   using ExecSpace =
@@ -42,10 +43,10 @@ struct Tri3SCSElement
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
-  // SCS area vectors: [SCS integration point][dimension]
+  // SCS area vectors: [SCS integration point][interface][dimension]
   using AreaVecView =
     Kokkos::View<
-      double**,
+      double***,
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -75,6 +76,7 @@ struct Tri3SCSElement
   {
     return sizeof(double)
       * numScsIp
+      * numIpInterfaces
       * spatialDim;
   }
 
@@ -101,7 +103,7 @@ struct Tri3SCSElement
 
     for (int ip = 0; ip < numScsIp; ++ip) {
       for (int dim = 0; dim < spatialDim; ++dim) {
-        areav(ip, dim) = av[dim] / numScsIp;
+        areav(ip, 0, dim) = av[dim] / numScsIp;
       }
     }
   }
@@ -128,16 +130,32 @@ struct Tri3SCSElement
     }
   }
 
-  // ip_node: the face node that owns each SCS integration point.
+  // ip_node: the face node that owns interface s of SCS integration point
+  // ip; each ip has one interface (s = 0), the quad of its node.
   //
   // The table is a local array, so this function is callable from device code.
   KOKKOS_FUNCTION
   static int ip_node(
-    const int ip)
+    const int ip,
+    const int s)
   {
+    (void)s;
+
     const int ipNodeMap[numScsIp] = {0, 1, 2};
 
     return ipNodeMap[ip];
+  }
+
+  // area_sign: the sign of the area weight of interface s of integration point
+  // ip; |areaVec(ip, s)| times it is the signed area magnitude.
+  KOKKOS_FUNCTION
+  static double area_sign(
+    const int ip,
+    const int s)
+  {
+    (void)ip;
+    (void)s;
+    return 1.0;
   }
 
   // Standard SCS integration-point locations, in the reference triangle
