@@ -549,7 +549,7 @@ ip adds to every control volume with $W(s, ip)$.}
 \label{fig:scv}
 \end{figure}
 
-\subsection{Dual mesh: QFVS-2}
+\subsection{Dual mesh: QFVS-2}\label{sec:qfvs}
 
 The Tet10 and Tri6 control volumes are the quadratic dual mesh QFVS-2 of
 P.~Yang, X.~Wang and Y.~Li, \emph{Construction and analysis of the
@@ -2809,6 +2809,67 @@ total number of nodes on the perturbed Tet4 and Tet10 cubes ($N = 8, 16,
 32$, 4 ranks), with $h^2$ over the Tet4 series and $h^3$, $h^4$ over the
 Tet10 series.}
 \label{fig:convergence}
+\end{figure}
+
+\subsection{Comparison with Mare-Nalu}
+
+The same case was run in Mare-Nalu on the same meshes (4 ranks).  Mare-Nalu
+has no run without a time term, so it marches to the steady state with
+backward Euler and a large time step; the final norms are the steady ones.
+Tet4 uses Mare-Nalu's CVFEM heat conduction (\texttt{ScalarDiffElemKernel},
+the SCV source kernel and the weak penalty wall
+\texttt{ScalarFluxPenaltyElemKernel}), the discretization MareX ports.
+Mare-Nalu has no Tet10 CVFEM scheme; its Tet10 is a Galerkin finite-element
+(FEM) implementation: the \texttt{MixtureFractionFEM} system with unit
+diffusivity, consistent FEM mass, FEM diffusion, a Galerkin source kernel
+on the 15-point Gauss rule and the FEM penalty wall
+(\texttt{ScalarFluxPenaltyFemKernel}).  Nodal errors and orders (order
+against the previous mesh in parentheses):
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrlll}
+\toprule
+Code & Mesh & nodes & $L_\infty$ & $L_1$ & $L_2$ \\
+\midrule
+MareX CVFEM & Tet4, $N=8$   & 729    & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
+            & Tet4, $N=16$  & 4913   & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
+            & Tet4, $N=32$  & 35937  & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
+Mare-Nalu CVFEM & Tet4, $N=8$   & 729    & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
+            & Tet4, $N=16$  & 4913   & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
+            & Tet4, $N=32$  & 35937  & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
+\midrule
+MareX QFVS-2 & Tet10, $N=8$  & 4913   & $2.22\times10^{-3}$ & $5.39\times10^{-4}$ & $6.33\times10^{-4}$ \\
+            & Tet10, $N=16$ & 35937  & $2.70\times10^{-4}$ (3.04) & $4.00\times10^{-5}$ (3.75) & $4.93\times10^{-5}$ (3.68) \\
+            & Tet10, $N=32$ & 274625 & $3.56\times10^{-5}$ (2.93) & $3.09\times10^{-6}$ (3.70) & $4.11\times10^{-6}$ (3.58) \\
+Mare-Nalu FEM & Tet10, $N=8$  & 4913   & $3.04\times10^{-3}$ & $5.54\times10^{-4}$ & $6.78\times10^{-4}$ \\
+            & Tet10, $N=16$ & 35937  & $4.35\times10^{-4}$ (2.80) & $4.53\times10^{-5}$ (3.61) & $5.89\times10^{-5}$ (3.52) \\
+            & Tet10, $N=32$ & 274625 & $6.19\times10^{-5}$ (2.81) & $3.68\times10^{-6}$ (3.62) & $5.22\times10^{-6}$ (3.50) \\
+\bottomrule
+\end{tabular}
+\end{center}
+The Tet4 norms of the two codes agree to a relative $2\times10^{-11}$ or
+better, the linear-solver tolerance: MareX reproduces Mare-Nalu's Tet4
+CVFEM.  The two Tet10 schemes converge at the same orders, but the CVFEM
+errors are smaller at every level, and the gap widens with refinement: at
+$N=32$ the Mare-Nalu FEM errors are 1.74 ($L_\infty$), 1.19 ($L_1$) and 1.27
+($L_2$) times the MareX ones.  Both schemes have the same nodes, unknowns
+and element stencil, so at equal cost the CVFEM scheme is the more
+accurate.  The QFVS-2 orthogonality conditions (Section~\ref{sec:qfvs})
+keep the finite-volume scheme close to the Galerkin one while adding nodal
+superconvergence.  Figure~\ref{fig:convergencemarenalu} overlays the four
+series (\texttt{figures/convergence\_marenalu.pdf}, made with a copy of
+\texttt{plot\_convergence.gp} that adds the Mare-Nalu series in the color
+of the matching MareX series, with open symbols).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/convergence_marenalu.pdf}
+\caption{Nodal error norms of \texttt{steady\_3d\_thermal} on the perturbed
+cubes ($N = 8, 16, 32$, 4 ranks): MareX Tet4 CVFEM and Tet10 CVFEM
+(QFVS-2), filled symbols; Mare-Nalu Tet4 CVFEM and Tet10 FEM, open
+symbols.  The Tet4 series coincide.}
+\label{fig:convergencemarenalu}
 \end{figure}
 
 \subsection{Time to solution}
