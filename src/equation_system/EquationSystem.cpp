@@ -10,6 +10,7 @@
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/BoundaryData.h"
 #include "env/MareXEnv.h"
+#include "linear_system/LinearSolver.h"
 #include "linear_system/LinearSystem.h"
 #include "simulation/Realm.h"
 
@@ -95,13 +96,62 @@ void
 EquationSystem::initialize_connectivity()
 {
   driver_->initialize_connectivity();
+
+  const LinearSolverOptions& solver = realm_.linear_solver(dofName_);
+  linsolver_ = std::make_unique<LinearSolver>(solver);
+
+  // MueLu aggregation and repartitioning use the owned-row coordinates; the
+  // mesh does not move, so they are copied once.
+  if (solver.useMueLu) {
+    const unsigned numDim = realm_.bulk().mesh_meta_data().spatial_dimension();
+    Teuchos::RCP<LinearSystem::MultiVector> coordinates =
+      Teuchos::rcp(new LinearSystem::MultiVector(linsys_->owned_map(), numDim));
+    linsys_->copy_stk_to_tpetra(realm_.coordinates(), *coordinates);
+    linsolver_->set_coordinates(coordinates);
+  }
+
+  report_preconditioner_update(MareXEnv::self().marexOutputP0());
+}
+
+void
+EquationSystem::report_preconditioner_update(std::ostream& log) const
+{
+  const LinearSolverOptions& solver = realm_.linear_solver(dofName_);
+  log << "  " << name() << " preconditioner " << solver.preconditioner << ":"
+      << std::endl;
+
+  if (solver.preconditionerUpdate == PreconditionerUpdate::Keep) {
+    log << "    keep: built from the first matrix and used unchanged by every"
+        << " later solve." << std::endl
+        << "    Valid while the matrix connectivity and entries do not change"
+        << " (fixed mesh and"
+        << " coefficients, e.g. continuity, linear heat conduction);" << std::endl
+        << "    if either changes, iterations grow or the solve fails to"
+        << " converge." << std::endl;
+  }
+  else if (solver.preconditionerUpdate == PreconditionerUpdate::Reuse) {
+    log << "    reuse: structure from the first matrix kept ("
+        << (solver.useMueLu
+              ? "aggregates and transfers, reuse: type RP unless " +
+                  solver.mueluXmlFile + " sets it"
+              : "initialize()")
+        << ")," << std::endl
+        << "    values recomputed from each new matrix ("
+        << (solver.useMueLu ? "coarse operators and smoothers" : "compute()")
+        << "). Valid while the matrix connectivity does not change; entries"
+        << " may." << std::endl;
+  }
+  else {
+    log << "    recompute: built anew from every matrix; valid for any change"
+        << " in matrix connectivity or entries,"
+        << " at the full setup cost each solve." << std::endl;
+  }
 }
 
 void
 EquationSystem::solve_and_update()
 {
   std::ostream& log = MareXEnv::self().marexOutputP0();
-  const LinearSolverOptions& solver = realm_.linear_solver(dofName_);
 
   LinearSystem::MultiVector x(linsys_->owned_map(), 1);
 
@@ -133,8 +183,7 @@ EquationSystem::solve_and_update()
     int numIterations = 0;
     timer.reset();
     const bool converged =
-      linsys_->solve(x, solver.method, solver.preconditioner, solver.tolerance,
-                     solver.maxIterations, numIterations, solver.kspace);
+      linsolver_->solve(*linsys_, x, numIterations);
     Kokkos::fence();
     timeSolve_ += timer.seconds();
 

@@ -7,6 +7,7 @@ linear_solvers:
     type: tpetra
     method: gmres
     preconditioner: jacobi 
+    preconditioner_update: reuse
     tolerance: 1e-5
     max_iterations: 50
     kspace: 50

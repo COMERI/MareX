@@ -174,7 +174,8 @@ LinearSolverOptions parse_linear_solver(const YAML::Node& node)
   const std::string where = "linear_solvers";
   check_keys(node, where,
              {"name", "type", "method", "preconditioner", "tolerance",
-              "max_iterations", "kspace", "output_level"});
+              "max_iterations", "kspace", "output_level",
+              "muelu_xml_file_name", "preconditioner_update"});
   require_value<std::string>(node, "type", "tpetra", where);
 
   LinearSolverOptions options;
@@ -187,13 +188,38 @@ LinearSolverOptions parse_linear_solver(const YAML::Node& node)
     {"symmetric_gauss_seidel", "Symmetric Gauss-Seidel"}};
   const std::string preconditioner =
     required<std::string>(node, "preconditioner", where);
-  const auto it = relaxation.find(preconditioner);
-  if (it == relaxation.end()) {
-    input_error(node["preconditioner"], where,
-                "preconditioner must be jacobi, gauss_seidel or "
-                "symmetric_gauss_seidel");
+  if (preconditioner == "muelu") {
+    options.preconditioner = "MueLu";
+    options.useMueLu = true;
+    options.mueluXmlFile =
+      optional(node, "muelu_xml_file_name", options.mueluXmlFile, where);
   }
-  options.preconditioner = it->second;
+  else {
+    const auto it = relaxation.find(preconditioner);
+    if (it == relaxation.end()) {
+      input_error(node["preconditioner"], where,
+                  "preconditioner must be jacobi, gauss_seidel, "
+                  "symmetric_gauss_seidel or muelu");
+    }
+    options.preconditioner = it->second;
+    if (node["muelu_xml_file_name"]) {
+      input_error(node["muelu_xml_file_name"], where,
+                  "'muelu_xml_file_name' requires preconditioner: muelu");
+    }
+  }
+  const std::map<std::string, PreconditionerUpdate> update = {
+    {"keep", PreconditionerUpdate::Keep},
+    {"reuse", PreconditionerUpdate::Reuse},
+    {"recompute", PreconditionerUpdate::Recompute}};
+  if (node["preconditioner_update"]) {
+    const auto u =
+      update.find(required<std::string>(node, "preconditioner_update", where));
+    if (u == update.end()) {
+      input_error(node["preconditioner_update"], where,
+                  "preconditioner_update must be keep, reuse or recompute");
+    }
+    options.preconditionerUpdate = u->second;
+  }
   options.tolerance = optional(node, "tolerance", options.tolerance, where);
   options.maxIterations =
     optional(node, "max_iterations", options.maxIterations, where);
@@ -571,7 +597,14 @@ void print_options(std::ostream& os, const SimulationOptions& options)
     os << "  linear solver " << s.name << ": " << s.method << " + "
        << s.preconditioner << ", tolerance " << s.tolerance
        << ", max iterations " << s.maxIterations << ", kspace " << s.kspace
-       << "\n";
+       << ", preconditioner update "
+       << (s.preconditionerUpdate == PreconditionerUpdate::Keep ? "keep"
+           : s.preconditionerUpdate == PreconditionerUpdate::Reuse ? "reuse"
+           : "recompute");
+    if (s.useMueLu) {
+      os << ", xml " << s.mueluXmlFile;
+    }
+    os << "\n";
   }
 
   for (const RealmOptions& r : options.realms) {

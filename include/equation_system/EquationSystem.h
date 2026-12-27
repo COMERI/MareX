@@ -40,6 +40,7 @@
 namespace mare{
 
 class BoundaryData;
+class LinearSolver;
 class LinearSystem;
 class Realm;
 class SolverAlgDriver;
@@ -70,7 +71,13 @@ public:
   // Every boundary data at the start time, once.
   void populate_boundary_data(const double time);
 
+  // Matrix graph from the algorithms, then the linear solver (with the node
+  // coordinates for MueLu).
   void initialize_connectivity();
+
+  // What the linear solver does with its preconditioner from solve to solve,
+  // and when that is valid, to the log.
+  void report_preconditioner_update(std::ostream& log) const;
 
   // Work before a time step's solve at the new time; the base sets the
   // time-dependent boundary data again. A derived system that overrides it
@@ -111,6 +118,8 @@ protected:
   stk::mesh::Field<int>* localIds_ = nullptr;
 
   std::unique_ptr<LinearSystem> linsys_;
+
+  std::unique_ptr<LinearSolver> linsolver_;
 
   std::unique_ptr<SolverAlgDriver> driver_;
 

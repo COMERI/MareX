@@ -1093,9 +1093,11 @@ the boundary closure.
 \section{Linear System}\label{sec:linsys}
 
 The linear-system layer has four parts: \texttt{LinearSystem} (rows,
-maps, Tpetra storage, device assembly, solve and copy-back), the
+maps, Tpetra storage, device assembly and copies to and from STK), the
 \texttt{SolverAlgorithm} interface, the \texttt{SolverAlgDriver} with its
-\texttt{AlgorithmKey}, and the residual form used by every algorithm.
+\texttt{AlgorithmKey}, and the residual form used by every algorithm.  The
+solve is a separate class, \texttt{LinearSolver}
+(Section~\ref{sec:linsolver}).
 
 \subsection{LinearSystem}
 
@@ -1213,7 +1215,7 @@ finalize();                        // host, once
 zero();                            // beginAssembly; set matrix and rhs to 0
 device_handle().sum_into(...)      // device kernels
 load_complete();                   // endAssembly: shared rows -> owners
-solve(x, "GMRES", "Jacobi", tol, maxIt, its);
+linsolver.solve(linsys, x, its);   // LinearSolver, owned rows
 copy_tpetra_to_stk(x, field);      // device
 \end{lstlisting}
 
@@ -1233,7 +1235,7 @@ Step & Execution \\
 \texttt{putScalar} & device values \\
 kernels: \texttt{device\_handle()}, \texttt{sum\_into} & device, atomic \\
 \texttt{load\_complete()}: \texttt{endAssembly} (ADD export) & device pack/unpack \\
-\texttt{solve()}: GMRES, Jacobi & device kernels \\
+\texttt{LinearSolver::solve()}: Belos, Ifpack2 or MueLu apply & device kernels \\
 \texttt{copy\_tpetra\_to\_stk}, \texttt{parallel\_sum} & device \\
 $T \mathrel{+}= \delta T$: \texttt{field\_axpy<DeviceSpace>} & device \\
 \bottomrule
@@ -1306,23 +1308,17 @@ kernel aborts if a column is not in the row's graph, which catches a
 missing connection.  The handle is valid between
 \texttt{zero()} and \texttt{load\_complete()}.
 
-\subsubsection{Solve}
-
-\texttt{solve(x, solverType, preconditionerType, tol, maxIt, its)} builds a
-Belos solver by name (e.g.\ \texttt{"GMRES"}) with an Ifpack2
-\texttt{RELAXATION} preconditioner of the given relaxation type (e.g.\
-\texttt{"Jacobi"}), applied on the right, and returns whether it
-converged.  \texttt{x} lives on the owned map.  The solver options are
-chosen by the caller (the test hard-codes them); a parameter-list input
-is future work.
-
-\subsubsection{Copy back to STK}\label{sec:copyback}
+\subsubsection{Copies between STK and Tpetra}\label{sec:copyback}
 
 \texttt{copy\_tpetra\_to\_stk(x, field)} is a device kernel over the row
 nodes: an owned node receives \texttt{x(row)}, a shared node receives
 zero, and \texttt{parallel\_sum<DeviceSpace>} then gives every shared node
 its owner's value.  STK's NGP \texttt{copy\_owned\_to\_shared} is not used
 because it routes the data through the host.
+\texttt{copy\_stk\_to\_tpetra(field, x)} is the reverse, a device kernel
+over the owned row nodes writing every component of the field into the
+columns of a multivector on the owned map; it fills the coordinates
+passed to MueLu (Section~\ref{sec:linsolver}).
 
 \subsection{SolverAlgorithm}
 
@@ -1481,6 +1477,149 @@ updates $T \leftarrow T^{\ast} + \delta T$ on the device.  For a linear
 problem one such step converges; a nonlinear problem repeats it
 (Picard or Newton) without any change to the algorithms.
 
+\section{Linear Solver and Preconditioner Options}\label{sec:linsolver}
+
+\subsection{LinearSolver}
+
+\texttt{LinearSolver} (\texttt{linear\_system/LinearSolver.h}) solves a
+\texttt{LinearSystem}'s owned rows after \texttt{load\_complete()}.  It is
+built from one \texttt{LinearSolverOptions} (the input's
+\texttt{linear\_solvers} entry) and keeps the preconditioner between
+solves; each \texttt{EquationSystem} owns one, created in
+\texttt{initialize\_connectivity()} after the graph is final.
+\begin{lstlisting}
+LinearSolver(const LinearSolverOptions&);
+void set_coordinates(RCP<MultiVector>);       // MueLu only
+bool solve(LinearSystem&, MultiVector& x, int& numIterations);
+\end{lstlisting}
+\texttt{solve} builds a Belos solver by name (e.g.\ \texttt{GMRES}) with
+the preconditioner applied on the right, so the solver's residual is the
+true residual; the tolerance is relative to the initial residual,
+\texttt{kspace} sets the GMRES restart length (\texttt{Num Blocks}), and
+it returns whether the solve converged.  The preconditioner is either an
+Ifpack2 \texttt{RELAXATION} (\texttt{jacobi}, \texttt{gauss\_seidel},
+\texttt{symmetric\_gauss\_seidel}) or MueLu algebraic multigrid
+(\texttt{muelu}).  The Belos problem and solver are rebuilt every solve;
+they are cheap.  \texttt{LinearSystem} knows nothing of the solver, so
+another solver library would be another class.
+
+\subsection{\texttt{preconditioner\_update}}
+
+The first solve builds the preconditioner from the first matrix.  Later
+solves follow one input option, \texttt{preconditioner\_update}, which
+applies to every preconditioner alike:
+\begin{center}
+\small
+\begin{tabular}{p{0.12\textwidth}p{0.25\textwidth}p{0.25\textwidth}p{0.27\textwidth}}
+\toprule
+Mode & Ifpack2 relaxation & MueLu & Valid while \\
+\midrule
+\texttt{keep} (default) & built once & built once & the matrix connectivity
+and entries do not change \\
+\texttt{reuse} & \texttt{compute()} every solve (\texttt{initialize()}
+once) & \texttt{ReuseTpetra}\-\texttt{Preconditioner}: aggregates and transfers kept,
+coarse operators and smoothers recomputed & the matrix connectivity does
+not change; entries may \\
+\texttt{recompute} & create, \texttt{initialize()}, \texttt{compute()}
+every solve & new hierarchy every solve & always \\
+\bottomrule
+\end{tabular}
+\end{center}
+The user decides: MareX does not detect whether a matrix has changed and
+does not choose a mode per physics.  \texttt{keep} is the default because
+it is the cheapest; the user is responsible for asking for
+\texttt{reuse} or \texttt{recompute} when the matrix changes.  A kept
+preconditioner applied to a changed matrix is still a preconditioner, so
+the answer stays correct (right preconditioning, true residual), but
+iterations grow; a kept MueLu hierarchy can fail to converge outright,
+even when the matrix is only scaled, because its Chebyshev smoothers use
+eigenvalue bounds of the first matrix.  Guidance by system:
+\begin{center}
+\small
+\begin{tabular}{p{0.45\textwidth}p{0.45\textwidth}}
+\toprule
+System & Mode \\
+\midrule
+steady linear heat conduction; transient with constant properties and
+$\Delta t$ & \texttt{keep} \\
+constant-coefficient Poisson (continuity) on a fixed mesh, fixed
+$\Delta t$ & \texttt{keep} \\
+the same with a varying $\Delta t$ (the matrix is scaled) &
+\texttt{reuse} \\
+advection--diffusion (momentum, scalars), variable properties &
+\texttt{reuse} or \texttt{recompute} \\
+changing connectivity (mesh motion with topology change, adaptivity) &
+\texttt{recompute} \\
+\bottomrule
+\end{tabular}
+\end{center}
+At set-up, each equation system writes its mode to the log, with what
+it does and when it is valid (\texttt{report\_preconditioner\_update},
+a base-class method):
+\begin{lstlisting}
+  myHC preconditioner MueLu:
+    keep: built from the first matrix and used unchanged by every later solve.
+    Valid while the matrix connectivity and entries do not change (...);
+    if either changes, iterations grow or the solve fails to converge.
+\end{lstlisting}
+Regression inputs state the mode explicitly; the default is documented
+here.
+
+\subsection{MueLu}
+
+\texttt{MueLu::CreateTpetraPreconditioner} builds the hierarchy from the
+XML file named by \texttt{muelu\_xml\_file\_name} (default
+\texttt{milestone.xml}, a path relative to the working directory), with
+the nodal coordinates as \texttt{user data}/\texttt{Coordinates} (for
+distance-Laplacian dropping and geometric repartitioning).  The
+coordinates are an owned-map multivector filled once from the
+\texttt{coordinates} field by \texttt{copy\_stk\_to\_tpetra}
+(Section~\ref{sec:copyback}) and passed with \texttt{set\_coordinates}.
+For \texttt{reuse}, MareX sets \texttt{reuse: type} to \texttt{RP} (keep
+restriction and prolongation); MueLu's own default is \texttt{none}, a
+full rebuild.  Values in the XML file override those set in code, so the
+file may choose another reuse type.  The tests use
+\texttt{tests/xml/muelu.xml}, which each test directory links as
+\texttt{xml/}: smoothed aggregation with distance-Laplacian dropping
+(tolerance 0.01), Chebyshev smoothing (degree 4, eigenvalue ratio 10),
+Zoltan2 repartitioning and a KLU2 coarse solve below
+\texttt{coarse: max size} 500.
+
+A problem at or below \texttt{coarse: max size} has a single level, so
+KLU2 receives the fine matrix.  On more than one rank Amesos2 then
+fails (\texttt{gather\_impl: out of bound access of contig row IDs}),
+because MareX row ids are STK node ids, not contiguous from zero;
+coarse levels built by MueLu have contiguous ids and are not affected.
+Such problems are far smaller than any real simulation, so
+\texttt{coarse: max size} is kept below the smallest test mesh (729
+rows) rather than renumbering the rows (Section~\ref{sec:open}).
+
+\subsection{Coverage}
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Test & Preconditioner & Update \\
+\midrule
+\texttt{cvfemHC} (transient) & Jacobi & \texttt{reuse} \\
+\texttt{cvfemHCLumped} (transient) & Jacobi & \texttt{recompute} \\
+\texttt{cvfem\_heat\_conduction\_solve} (transient) & symmetric
+Gauss--Seidel & \texttt{keep} \\
+\texttt{cvfemHCMMSConvTet4}, \texttt{Tet10} (steady) & MueLu &
+\texttt{keep} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The heat-conduction matrix is constant, so every mode gives the same
+answer there and the transient tests check that each mode runs.  The
+transient regression tests use Jacobi because it does not depend on the
+partition: one gold file serves 1 and 2 ranks to $10^{-10}$ absolute,
+while symmetric Gauss--Seidel and MueLu change the first-iteration
+residual norm with the decomposition (the norm is coupled to the linear
+tolerance, $10^{-5}$).  \texttt{gauss\_seidel} is accepted but not
+tested.
+
 \section{Heat Conduction}\label{sec:heat}
 
 Heat conduction is the first physics built on the linear system: two
@@ -1488,7 +1627,8 @@ element algorithms on the same block (SCS diffusion and the SCV time
 term), or one fused algorithm for both
 (Section~\ref{sec:fused}), a face:element algorithm for the wall
 temperature and a face algorithm for convection, solved with GMRES and
-Jacobi each time step.
+a \texttt{LinearSolver} preconditioner (Section~\ref{sec:linsolver})
+each time step.
 
 All assemble in residual form: lhs $=\partial(\text{flux})/
 \partial T$ and rhs $=-\text{flux}$ at the current temperature, computed
@@ -1747,7 +1887,7 @@ driver.initialize_connectivity();     // graph, finalize
 write output;                         // initial condition, time 0
 for (step = 1; step <= numSteps; ++step) {
   driver.execute();                   // zero, assemble, load_complete
-  linsys.solve(x, "GMRES", "Jacobi", 1e-12, 5000, its);
+  linsolver.solve(linsys, x, its);    // GMRES, symmetric GS, keep
   linsys.copy_tpetra_to_stk(x, tTmp);
   field_axpy<DeviceSpace>(1.0, tTmp, temperature, selectField(temperature));
   if (step % outputFrequency == 0)
@@ -1811,24 +1951,27 @@ reassembled after the last update relative to the first step's.
 \toprule
 & 1 rank & 2 ranks \\
 \midrule
-GMRES iterations per step (Jacobi) & 59 & 59 \\
+GMRES iterations per step (symmetric GS, \texttt{keep}) & 24--25 & 31--33 \\
 $\max|T - T_{\mathrm{steady}}|$ after 200 steps & $4.00\times10^{-8}$ & $4.00\times10^{-8}$ \\
-largest linear relative residual & $9.99\times10^{-13}$ & $9.99\times10^{-13}$ \\
+largest linear relative residual & $9.89\times10^{-13}$ & $8.14\times10^{-13}$ \\
 $|R_0|$ (first step) & $2711.2$ & $2711.2$ \\
 $|R(T)|/|R_0|$ after the last update & $1.08\times10^{-15}$ & $1.08\times10^{-15}$ \\
-graph build on the host (s) & $0.064$ & $0.038$ \\
-first assembly (s) & $0.23$ & $0.13$ \\
+graph build on the host (s) & $0.0072$ & $0.0047$ \\
+first assembly (s) & $0.0079$ & $0.0051$ \\
 \bottomrule
 \end{tabular}
 \end{center}
 
+Symmetric Gauss--Seidel sweeps each rank's rows, so its iterations depend
+on the partition; the answer does not.
+
 The test times the graph build and the first assembly, the maximum over
-ranks, on the Kokkos Serial build.  The graph build is the driver's
+ranks, on the Kokkos Serial release build.  The graph build is the driver's
 \texttt{initialize\_connectivity}, which ends in
 \texttt{LinearSystem::finalize}.  The graph is built on the
-host once (Section~\ref{sec:hostbuild}); it costs about
-30\% of one assembly (0.28 on one rank, 0.29 on two), and every assembly and solve after it runs on
-the device.  The first assembly includes one-time device set-up, so later
+host once (Section~\ref{sec:hostbuild}); in the release build it costs
+about as much as one assembly (0.91 of it on one rank, 0.93 on two), and
+every assembly and solve after it runs on the device.  The first assembly includes one-time device set-up, so later
 assemblies are cheaper and the ratio is a lower bound.  The graph has
 exact row lengths: 32312 nonzeros on one rank, split 18030 and 14282
 over two, each owned row allocated to its final size.
@@ -1961,7 +2104,9 @@ TimeIntegrator  fixed steps: advance realms, output, update states
 Realm           mesh, equation systems, properties, ICs, BCs, output,
                 dual nodal volume
 Mesh            StkMeshIoBroker: read (RCB), populate, Exodus output
-EquationSystem  linear system, driver, local ids, nonlinear iterations
+EquationSystem  linear system, driver, solver, local ids, nonlinear
+                iterations
+LinearSolver    Belos with an Ifpack2 or MueLu preconditioner
 HeatCondEquationSystem
                 temperature fields and algorithm classes
 InitialCondition, MaterialProperty
@@ -1974,6 +2119,7 @@ Simulation
  |    +-- Mesh
  |    +-- EquationSystem (one per systems entry)
  |    |    +-- LinearSystem
+ |    |    +-- LinearSolver -> preconditioner
  |    |    +-- SolverAlgDriver -> SolverAlgorithms
  |    +-- MaterialProperty objects
  |    +-- InitialCondition objects
@@ -2064,7 +2210,11 @@ top level & \texttt{Simulation} (\texttt{name}), \texttt{linear\_solvers},
 \texttt{type} (\texttt{tpetra} only), \texttt{method}$\ast$ (Belos solver
 name), \texttt{preconditioner}$\ast$ (\texttt{jacobi},
 \texttt{gauss\_seidel}, \texttt{symmetric\_gauss\_seidel}, mapped to the
-Ifpack2 relaxation names), \texttt{tolerance} ($10^{-12}$),
+Ifpack2 relaxation names, or \texttt{muelu}),
+\texttt{muelu\_xml\_file\_name} (\texttt{milestone.xml}; only with
+\texttt{muelu}), \texttt{preconditioner\_update} (\texttt{keep},
+\texttt{reuse} or \texttt{recompute}; \texttt{keep};
+Section~\ref{sec:linsolver}), \texttt{tolerance} ($10^{-12}$),
 \texttt{max\_iterations} (100), \texttt{kspace} (50, GMRES restart),
 \texttt{output\_level} (0; read, not used yet) \\
 \texttt{realms} (list) & \texttt{name}$\ast$, \texttt{mesh}$\ast$ (path
@@ -2293,6 +2443,7 @@ Member & Role \\
 \midrule
 \texttt{linsys\_} & the \texttt{LinearSystem} \\
 \texttt{driver\_} & its \texttt{SolverAlgDriver} \\
+\texttt{linsolver\_} & its \texttt{LinearSolver} (Section~\ref{sec:linsolver}) \\
 \texttt{localIds\_} & \texttt{<dof>\_local\_ids}: row and column local ids \\
 \texttt{dofName\_}, \texttt{solution\_}, \texttt{increment\_} & the unknown and
 its increment field \\
@@ -2312,7 +2463,7 @@ after populate:
   register_interior_algorithm(part)         pure virtual, each interior part
   register_wall_bc(sideblock, bc)           pure virtual, each wall sideblock
   populate_boundary_data(startTime)         base: every boundary data
-  initialize_connectivity()                 base: driver, finalize
+  initialize_connectivity()                 base: driver, finalize, solver
 each time step:
   pre_timestep_work(time)                   virtual, base: time-dependent data
   solve_and_update()                        virtual, loop in the base
@@ -2337,7 +2488,7 @@ for k < max_iterations:
   if k == 0: firstResidualNorm = |R|
   if k > 0 and |R| < convergence_tolerance: break
   x = 0
-  linsys.solve(x, method, preconditioner, tolerance, max_iterations, kspace)
+  linsolver.solve(linsys, x, its)  // preconditioner kept, reused or rebuilt
   linsys.copy_tpetra_to_stk(x, increment)
   solution += increment            // field_axpy<DeviceSpace>
   post_update()                    // virtual, empty in the base
@@ -2644,12 +2795,14 @@ $10^{-10}$ \\
 closure, every owned node, $10^{-10}$ \\
 \texttt{cvfem\_heat\_conduction\_solve} (and \texttt{\_np2}) & heat
 conduction against the exact steady solution, residuals, graph timing
-(Section~\ref{sec:heatverify}) \\
+(Section~\ref{sec:heatverify}); symmetric Gauss--Seidel, \texttt{keep} \\
 \texttt{cvfem\_input\_options} & the regression input parses to the
 expected values; a misspelled key, an unsupported value, an undefined
 solver or realm and an unknown option are rejected with the expected
 message; the manufactured-solution input (user-function walls, solution
-norm) and its rejections \\
+norm) and its rejections; \texttt{muelu}, \texttt{muelu\_xml\_file\_name}
+and every \texttt{preconditioner\_update} value, the default
+\texttt{keep}, an XML file without \texttt{muelu} and an unknown mode \\
 \texttt{cvfem\_element\_geometry} & on the device, for Tet4:Tri3 and
 Tet10:Tri6, on a distorted affine element: volumes sum to the element
 volume, every control volume closes (interior plus face area vectors),
@@ -2676,16 +2829,19 @@ $10^{-7}$ and rank counts differ by $3\times10^{-7}$ relative
 ($3.4\times10^{-13}$ absolute).  The CMake function
 \texttt{add\_mare\_regression\_test(name np tol)} runs each case in its own
 directory, \texttt{build/tests/integrated/<name>/np<N>}, which links
-\texttt{mesh/} (mesh paths are relative to the working directory), so runs
-on different rank counts never share output:
+\texttt{mesh/} and \texttt{tests/xml} as \texttt{xml/} (mesh and XML
+paths are relative to the working directory), so runs on different rank
+counts never share output:
 \begin{center}
-\begin{tabular}{lll}
+\small
+\begin{tabular}{llll}
 \toprule
-Test & Interior terms & Ranks, tolerance \\
+Test & Interior terms & Preconditioner & Ranks, tolerance \\
 \midrule
-\texttt{cvfemHC} & \texttt{time}, \texttt{diffusion} & 1 and 2, $10^{-10}$ \\
-\texttt{cvfemHCLumped} & \texttt{lumped\_time\_diffusion} (fused) & 1
-and 2, $10^{-10}$ \\
+\texttt{cvfemHC} & \texttt{time}, \texttt{diffusion} & Jacobi,
+\texttt{reuse} & 1 and 2, $10^{-10}$ \\
+\texttt{cvfemHCLumped} & \texttt{lumped\_time\_diffusion} (fused) &
+Jacobi, \texttt{recompute} & 1 and 2, $10^{-10}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2743,7 +2899,9 @@ refining the previous by 2, writes the orders of the nodal $L_\infty$,
 $L_1$ and $L_2$ to \texttt{<name>.order}, and fails if a norm differs from
 \texttt{<name>.norms.gold} by more than a relative tolerance ($10^{-8}$) or
 an order on the finest pair is below a minimum; the tests are registered by
-\texttt{add\_mare\_convergence\_test} on 4 ranks:
+\texttt{add\_mare\_convergence\_test} on 4 ranks and solve with GMRES
+and MueLu (\texttt{tests/xml/muelu.xml}, \texttt{keep}; one solve, so
+only the first build counts):
 \begin{center}
 \begin{tabular}{llr}
 \toprule
@@ -2876,22 +3034,24 @@ symbols.  The Tet4 series coincide.}
 
 Wall time of the whole run (mesh read, set-up, one assembly and solve,
 output) on 4 ranks, release build, GMRES (Krylov space 200, relative
-tolerance $10^{-12}$); the tests use symmetric Gauss--Seidel.  Times vary
-between runs by a few per cent; the smallest cases are dominated by
-start-up.
+tolerance $10^{-12}$); the tests use MueLu.  Times vary between runs by a
+few per cent; the smallest cases are dominated by start-up.  The norms do
+not depend on the preconditioner beyond $10^{-7}$ relative, and the
+orders agree to three digits.
 \begin{center}
 \small
-\begin{tabular}{lrlrrrr}
+\begin{tabular}{lrlrrrrrr}
 \toprule
- & & & \multicolumn{2}{c}{Jacobi} & \multicolumn{2}{c}{symmetric GS} \\
-Mesh & nodes & $L_2$ & its & s & its & s \\
+ & & & \multicolumn{2}{c}{Jacobi} & \multicolumn{2}{c}{symmetric GS} &
+\multicolumn{2}{c}{MueLu} \\
+Mesh & nodes & $L_2$ & its & s & its & s & its & s \\
 \midrule
-Tet4, $N=8$   & 729    & $3.41\times10^{-2}$ & 53  & 0.019 & 28  & 0.019 \\
-Tet4, $N=16$  & 4913   & $8.83\times10^{-3}$ & 102 & 0.063 & 48  & 0.044 \\
-Tet4, $N=32$  & 35937  & $2.21\times10^{-3}$ & 199 & 0.74  & 86  & 0.30 \\
-Tet10, $N=8$  & 4913   & $6.33\times10^{-4}$ & 112 & 0.056 & 53  & 0.040 \\
-Tet10, $N=16$ & 35937  & $4.93\times10^{-5}$ & 226 & 0.67  & 101 & 0.30 \\
-Tet10, $N=32$ & 274625 & $4.11\times10^{-6}$ & 525 & 10.9  & 202 & 5.6 \\
+Tet4, $N=8$   & 729    & $3.41\times10^{-2}$ & 53  & 0.019 & 28  & 0.019 & 9  & 0.023 \\
+Tet4, $N=16$  & 4913   & $8.83\times10^{-3}$ & 102 & 0.063 & 48  & 0.044 & 13 & 0.045 \\
+Tet4, $N=32$  & 35937  & $2.21\times10^{-3}$ & 199 & 0.74  & 86  & 0.30  & 16 & 0.21 \\
+Tet10, $N=8$  & 4913   & $6.33\times10^{-4}$ & 112 & 0.056 & 53  & 0.040 & 16 & 0.048 \\
+Tet10, $N=16$ & 35937  & $4.93\times10^{-5}$ & 226 & 0.67  & 101 & 0.30  & 20 & 0.20 \\
+Tet10, $N=32$ & 274625 & $4.11\times10^{-6}$ & 525 & 10.9  & 202 & 5.6   & 23 & 1.5 \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2903,12 +3063,16 @@ with Tet4 would take a mesh spacing about 23 times finer, of order $10^8$
 to $10^9$ nodes.  The run is almost all solve: one assembly is a small
 part of it, even for the 36 interfaces of a Tet10, so a transient run with
 an assembly per nonlinear iteration weighs assembly more than this.
-Neither preconditioner is scalable: the iterations double with each
+Neither relaxation is scalable: the iterations double with each
 refinement (8 times the nodes, about 16 times the work); symmetric
 Gauss--Seidel takes about 2.5 times fewer iterations than Jacobi and half
 the time, and Jacobi at Tet10 $N=32$ also pays for GMRES restarts beyond
-200 iterations.  A multigrid preconditioner would keep the iterations near
-constant.  The solution is smooth, which favours the higher order;
+200 iterations.  MueLu keeps the iterations nearly constant (9 to 16 for
+Tet4, 16 to 23 for Tet10); its set-up makes it no faster on the smallest
+meshes, but at Tet10 $N=32$ the whole run is 3.7 times faster than with
+symmetric Gauss--Seidel (1.5 against 5.6 s).  The solve alone is about 8
+times faster (0.60 against 4.75 s) and is now less than half of the run;
+the rest is mesh read, set-up, assembly and output.  The solution is smooth, which favours the higher order;
 solutions with layers or discontinuities narrow the gap.
 
 \subsection{Other Tet10 checks}
@@ -2986,6 +3150,12 @@ part), as the \texttt{SolverAlgDriver} does.
 \item \textbf{Graph construction on the device.}  Only if the timer shows
 the host build matters with changing connectivity
 (Section~\ref{sec:hostbuild}).
+\item \textbf{Contiguous row ids.}  Rows use STK node ids, so a
+single-level MueLu problem fails in Amesos2 on more than one rank
+(Section~\ref{sec:linsolver}).  Numbering owned rows contiguously (an
+exclusive scan of the owned counts, sent to shared copies once per
+connectivity) would remove the limit on \texttt{coarse: max size}; only
+if a real case needs it.
 \item \textbf{Ghost nodes.}  $T \mathrel{+}= \delta T$ updates row nodes
 only; aura nodes need a ghost update before algorithms that read them.
 \item \textbf{Element coverage.}  Quad4 SCS, Hex8 and Wedge6 SCV/SCS
