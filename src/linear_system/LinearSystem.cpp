@@ -7,14 +7,6 @@
 
 #include "linear_system/LinearSystem.h"
 
-#include <BelosLinearProblem.hpp>
-#include <BelosSolverFactory.hpp>
-#include <BelosTpetraAdapter.hpp>
-
-#include <Ifpack2_Factory.hpp>
-
-#include <Teuchos_ParameterList.hpp>
-
 #include <stk_mesh/base/FieldParallel.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
 #include <stk_mesh/base/GetNgpMesh.hpp>
@@ -27,7 +19,6 @@
 #include <Kokkos_DualView.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <stdexcept>
 
 namespace mare{
@@ -362,76 +353,48 @@ LinearSystem::load_complete()
   rhs_->endAssembly();
 }
 
-bool
-LinearSystem::solve(
-  MultiVector& x,
-  const std::string& solverType,
-  const std::string& preconditionerType,
-  const double tolerance,
-  const int maxIterations,
-  int& numIterations,
-  const int krylovSpaceSize)
+void
+LinearSystem::copy_stk_to_tpetra(
+  const stk::mesh::Field<double>& field,
+  MultiVector& x)
 {
-  using OP = Tpetra::Operator<Scalar, LO, GO, Node>;
-  using RowMatrix = Tpetra::RowMatrix<Scalar, LO, GO, Node>;
+  stk::mesh::MetaData& metaData = bulk_.mesh_meta_data();
 
-  // Right preconditioning, so the solver's residual is the true residual.
-  Teuchos::RCP<const RowMatrix> rowMatrix = matrix_;
+  // Owned nodes with a row; shared nodes owned elsewhere have no owned row.
+  const stk::mesh::Selector s_owned =
+    metaData.locally_owned_part()
+    & rowSelector_
+    & stk::mesh::selectField(field);
 
-  Teuchos::RCP<Ifpack2::Preconditioner<Scalar, LO, GO, Node>> preconditioner =
-    Ifpack2::Factory::create<RowMatrix>("RELAXATION", rowMatrix);
+  stk::mesh::NgpMesh& ngpMesh =
+    stk::mesh::get_updated_ngp_mesh(bulk_);
 
-  Teuchos::ParameterList preconditionerParams;
-  preconditionerParams.set("relaxation: type", preconditionerType);
+  auto idData =
+    localIds_.data<
+      stk::mesh::ReadOnly,
+      stk::ngp::DeviceSpace>();
 
-  // Built on every solve: initialize() sets up structure, compute() reads the
-  // current matrix values.
-  preconditioner->setParameters(preconditionerParams);
-  preconditioner->initialize();
-  preconditioner->compute();
+  auto fieldData =
+    field.data<
+      stk::mesh::ReadOnly,
+      stk::ngp::DeviceSpace>();
 
-  // The FE right-hand side is used as a plain MultiVector on the owned map.
-  Teuchos::RCP<MultiVector> rhs = rhs_;
-  Teuchos::RCP<MultiVector> solution =
-    Teuchos::rcpFromRef(x);
+  auto xView = x.getLocalViewDevice(Tpetra::Access::OverwriteAll);
 
-  Teuchos::RCP<Belos::LinearProblem<Scalar, MultiVector, OP>> problem =
-    Teuchos::rcp(new Belos::LinearProblem<Scalar, MultiVector, OP>(
-      matrix_, solution, rhs));
+  const int numComponents = static_cast<int>(x.getNumVectors());
 
-  problem->setRightPrec(preconditioner);
-  problem->setProblem();
-
-  Teuchos::RCP<Teuchos::ParameterList> solverParams =
-    Teuchos::rcp(new Teuchos::ParameterList);
-
-  // Tolerance is on the residual relative to the initial residual (Belos default).
-  solverParams->set("Convergence Tolerance", tolerance);
-  solverParams->set("Maximum Iterations", maxIterations);
-  // GMRES restart length; other solvers do not take it.
-  std::string solverName = solverType;
-  std::transform(solverName.begin(), solverName.end(), solverName.begin(),
-                 [](unsigned char c) { return std::toupper(c); });
-  if (krylovSpaceSize > 0 && solverName.find("GMRES") != std::string::npos) {
-    solverParams->set("Num Blocks", krylovSpaceSize);
-  }
-  // Errors and warnings only; the caller reports iterations.
-  solverParams->set("Verbosity",
-                    Belos::Errors + Belos::Warnings);
-
-  // Solver chosen by name.
-  Belos::SolverFactory<Scalar, MultiVector, OP> factory;
-
-  Teuchos::RCP<Belos::SolverManager<Scalar, MultiVector, OP>> solver =
-    factory.create(solverType, solverParams);
-
-  solver->setProblem(problem);
-
-  const Belos::ReturnType result = solver->solve();
-
-  numIterations = solver->getNumIters();
-
-  return result == Belos::Converged;
+  stk::mesh::for_each_entity_run(
+    ngpMesh,
+    stk::topology::NODE_RANK,
+    s_owned,
+    KOKKOS_LAMBDA(const stk::mesh::FastMeshIndex& index) {
+      const LO row =
+        idData.entity_values(index)(stk::mesh::ComponentIdx(0));
+      auto values = fieldData.entity_values(index);
+      for (int c = 0; c < numComponents; ++c) {
+        xView(row, c) = values(stk::mesh::ComponentIdx(c));
+      }
+    });
 }
 
 void

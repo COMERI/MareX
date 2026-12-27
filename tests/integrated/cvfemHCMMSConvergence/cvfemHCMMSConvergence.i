@@ -6,7 +6,9 @@ linear_solvers:
   - name: solve_scalar
     type: tpetra
     method: gmres
-    preconditioner: symmetric_gauss_seidel
+    preconditioner: muelu
+    muelu_xml_file_name: xml/muelu.xml
+    preconditioner_update: keep
     tolerance: 1e-12
     max_iterations: 1000
     kspace: 200

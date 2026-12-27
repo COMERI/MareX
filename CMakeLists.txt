@@ -79,6 +79,7 @@ set(APP_SOURCES
     src/simulation/TimeIntegrator.cpp
     src/equation_system/EquationSystem.cpp
     src/equation_system/HeatCondEquationSystem.cpp
+    src/linear_system/LinearSolver.cpp
     src/linear_system/LinearSystem.cpp
     src/algorithm/AlgorithmDriver.cpp
     src/algorithm/SolverAlgDriver.cpp
@@ -223,6 +224,7 @@ add_test(
 # heat conduction solve
 add_cvfem_unit_test(cvfem_heat_conduction_solve_unit_test
     tests/unit/HeatConductionSolveTest.cpp
+    src/linear_system/LinearSolver.cpp
     src/linear_system/LinearSystem.cpp
     src/algorithm/SolverAlgDriver.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
@@ -270,8 +272,8 @@ add_test(
 # Integrated (regression) tests
 #
 # Each runs mare on tests/integrated/<name>/<name>.i in its own build
-# directory, which links the mesh directory (mesh paths in an input file are
-# relative to the working directory), and compares the per-step Mean System
+# directory, which links the mesh and tests/xml directories (paths in an input
+# file are relative to the working directory), and compares the per-step Mean System
 # Norm with <name>.norm.gold to an absolute tolerance
 # (tests/integrated/pass_fail.sh).
 function(add_mare_regression_test name np tolerance)
@@ -279,6 +281,7 @@ function(add_mare_regression_test name np tolerance)
     set(test_dir ${CMAKE_CURRENT_BINARY_DIR}/tests/integrated/${name}/np${np})
     file(MAKE_DIRECTORY ${test_dir})
     file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/mesh ${test_dir}/mesh SYMBOLIC)
+    file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/tests/xml ${test_dir}/xml SYMBOLIC)
 
     set(source_dir ${CMAKE_CURRENT_SOURCE_DIR}/tests/integrated/${name})
 
@@ -312,6 +315,7 @@ function(add_mare_convergence_test name template np tolerance min_order)
     set(test_dir ${CMAKE_CURRENT_BINARY_DIR}/tests/integrated/${template}/${name}_np${np})
     file(MAKE_DIRECTORY ${test_dir})
     file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/mesh ${test_dir}/mesh SYMBOLIC)
+    file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/tests/xml ${test_dir}/xml SYMBOLIC)
 
     set(source_dir ${CMAKE_CURRENT_SOURCE_DIR}/tests/integrated/${template})
 

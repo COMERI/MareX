@@ -28,7 +28,6 @@
 #include <stk_mesh/base/Selector.hpp>
 
 #include <set>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -41,7 +40,7 @@
 // every matrix entry (the algorithms do this in initialize_connectivity()),
 // finalize(), then for each
 // assembly zero(), sum_into() from device kernels through device_handle(), and
-// load_complete(). solve() follows load_complete().
+// load_complete(). A LinearSolver solves after load_complete().
 //
 // The node-to-row mapping lives in a two-component integer nodal field: the
 // row local id and the column local id of the node on this processor.
@@ -112,19 +111,11 @@ public:
   // rows, and the matrix and right-hand side switch to the owned state.
   void load_complete();
 
-  // Solve A x = b for the owned rows with a right-preconditioned Belos solver
-  // (solverType, e.g. "GMRES") and an Ifpack2 relaxation preconditioner
-  // (preconditionerType, e.g. "Jacobi"). x is on owned_map(); it is the initial
-  // guess on entry and the solution on exit. krylovSpaceSize is the GMRES
-  // restart length; 0 keeps the Belos default. Returns true if converged.
-  bool solve(
-    MultiVector& x,
-    const std::string& solverType,
-    const std::string& preconditionerType,
-    const double tolerance,
-    const int maxIterations,
-    int& numIterations,
-    const int krylovSpaceSize = 0);
+  // Device: copy a nodal field into x (on owned_map(), one column per field
+  // component) for the owned rows.
+  void copy_stk_to_tpetra(
+    const stk::mesh::Field<double>& field,
+    MultiVector& x);
 
   // Device: copy x (on owned_map(), one column) into a one-component nodal
   // field on every node with a row; shared nodes get their owner's value.

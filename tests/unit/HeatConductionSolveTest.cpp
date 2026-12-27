@@ -10,6 +10,7 @@
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
 #include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
+#include "linear_system/LinearSolver.h"
 #include "linear_system/LinearSystem.h"
 #include "algorithm/SolverAlgDriver.h"
 #include "element/Tri3SCSElement.h"
@@ -101,10 +102,13 @@ main(int argc, char** argv)
     const double errorTolerance = 1.0e-6;
 
     // Solver controls.
-    const std::string solverType = "GMRES";
-    const std::string preconditionerType = "Jacobi";
-    const double solverTolerance = 1.0e-12;
-    const int maxIterations = 5000;
+    mare::LinearSolverOptions solverOptions;
+    solverOptions.method = "GMRES";
+    solverOptions.preconditioner = "Symmetric Gauss-Seidel";
+    solverOptions.preconditionerUpdate = mare::PreconditionerUpdate::Keep;
+    solverOptions.tolerance = 1.0e-12;
+    solverOptions.maxIterations = 5000;
+    solverOptions.kspace = 0;  // Belos default restart length
 
     // Time stepping.
     const double dt = 1.0;
@@ -441,6 +445,8 @@ main(int argc, char** argv)
       // Initial condition.
       writeOutput(time);
 
+      mare::LinearSolver linsolver(solverOptions);
+
       for (int step = 1; step <= numSteps; ++step) {
 
         time += dt;
@@ -467,13 +473,7 @@ main(int argc, char** argv)
         x.putScalar(0.0);
 
         converged =
-          linsys.solve(
-            x,
-            solverType,
-            preconditionerType,
-            solverTolerance,
-            maxIterations,
-            numIterations)
+          linsolver.solve(linsys, x, numIterations)
           && converged;
 
         totalIterations += numIterations;

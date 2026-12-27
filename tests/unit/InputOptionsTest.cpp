@@ -85,7 +85,11 @@ main()
   mare::print_options(std::cout, options);
 
   check(options.linearSolvers.size() == 1, "one linear solver");
-  check(options.linearSolvers[0].preconditioner == "Jacobi", "Ifpack2 name");
+  check(!options.linearSolvers[0].useMueLu
+          && options.linearSolvers[0].preconditioner == "Jacobi"
+          && options.linearSolvers[0].preconditionerUpdate
+               == mare::PreconditionerUpdate::Reuse,
+        "Ifpack2 name, reuse");
   check(options.linearSolvers[0].tolerance == 1.0e-5, "linear solver tolerance");
   check(options.linearSolvers[0].maxIterations == 50, "linear solver iterations");
   check(options.realms.size() == 1, "one realm");
@@ -116,6 +120,39 @@ main()
                  "linear solver 't'");
   check_rejected(with("        - r\n", "        - q\n"), "realm 'q'");
   check_rejected(with("type: tpetra", "type: epetra"), "not supported yet");
+  check_rejected(with("preconditioner: jacobi",
+                      "preconditioner: jacobi\n    muelu_xml_file_name: m.xml"),
+                 "'muelu_xml_file_name' requires preconditioner: muelu");
+  check_rejected(with("preconditioner: jacobi",
+                      "preconditioner: jacobi\n    preconditioner_update: hold"),
+                 "preconditioner_update must be keep, reuse or recompute");
+
+  // Preconditioner update: keep by default, for every preconditioner.
+  const mare::SimulationOptions relaxation =
+    mare::parse_input_string(minimal);
+  check(!relaxation.linearSolvers[0].useMueLu
+          && relaxation.linearSolvers[0].preconditioner == "Jacobi"
+          && relaxation.linearSolvers[0].preconditionerUpdate
+               == mare::PreconditionerUpdate::Keep,
+        "Ifpack2 name, keep by default");
+  const mare::SimulationOptions recompute = mare::parse_input_string(with(
+    "preconditioner: jacobi",
+    "preconditioner: jacobi\n    preconditioner_update: recompute"));
+  check(recompute.linearSolvers[0].preconditionerUpdate
+          == mare::PreconditionerUpdate::Recompute,
+        "relaxation, recompute");
+
+  // MueLu: XML file and reuse.
+  const mare::SimulationOptions muelu = mare::parse_input_string(with(
+    "preconditioner: jacobi",
+    "preconditioner: muelu\n    muelu_xml_file_name: xml/muelu.xml\n"
+    "    preconditioner_update: reuse"));
+  const mare::LinearSolverOptions& mueluSolver = muelu.linearSolvers[0];
+  check(mueluSolver.useMueLu && mueluSolver.preconditioner == "MueLu"
+          && mueluSolver.mueluXmlFile == "xml/muelu.xml"
+          && mueluSolver.preconditionerUpdate
+               == mare::PreconditionerUpdate::Reuse,
+        "MueLu options");
 
   // A wall with no wall_user_data, or an empty one, is adiabatic.
   const std::string walls =

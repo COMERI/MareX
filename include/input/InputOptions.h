@@ -19,11 +19,19 @@
 
 namespace mare{
 
+// What a solve does with the preconditioner built by an earlier solve: use it
+// unchanged, update it with the new matrix values on the kept structure, or
+// build a new one.
+enum class PreconditionerUpdate { Keep, Reuse, Recompute };
+
 struct LinearSolverOptions
 {
   std::string name;
   std::string method;          // Belos solver
-  std::string preconditioner;  // Ifpack2 relaxation type, e.g. Jacobi
+  std::string preconditioner;  // Ifpack2 relaxation type, e.g. Jacobi, or MueLu
+  bool useMueLu = false;
+  std::string mueluXmlFile = "milestone.xml";
+  PreconditionerUpdate preconditionerUpdate = PreconditionerUpdate::Keep;
   double tolerance = 1.0e-12;
   int maxIterations = 100;
   int kspace = 50;             // Krylov space size (GMRES restart)
