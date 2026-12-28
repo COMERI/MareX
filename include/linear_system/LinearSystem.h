@@ -202,6 +202,29 @@ public:
         Kokkos::atomic_add(&rhs(rowLid[r], 0), rhsValues[r]);
       }
     }
+
+    // Right-hand side only, for terms without a matrix; rhsValues as in
+    // sum_into.
+    template <int numNodes, int numDof = 1, typename Nodes>
+    KOKKOS_FUNCTION
+    void sum_into_rhs(
+      const Nodes& nodes,
+      const double* rhsValues) const
+    {
+#ifndef NDEBUG
+      if (static_cast<int>(nodes.size()) != numNodes) {
+        Kokkos::abort("LinearSystem::sum_into_rhs: wrong number of nodes");
+      }
+#endif
+
+      for (int i = 0; i < numNodes; ++i) {
+        const LO rowLid =
+          ids.entity_values(nodes[i])(stk::mesh::ComponentIdx(0));
+        for (int a = 0; a < numDof; ++a) {
+          Kokkos::atomic_add(&rhs(rowLid + a, 0), rhsValues[i * numDof + a]);
+        }
+      }
+    }
   };
 
   // Device views of the system and the local-id field; marks the right-hand

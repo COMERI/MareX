@@ -85,7 +85,6 @@ realms:
        - temperature
        - temperature_exact
        - temperature_error
-       - dtdx
 
 Time_Integrators:
   - StandardTimeIntegrator:

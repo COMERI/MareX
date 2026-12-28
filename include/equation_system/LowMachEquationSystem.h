@@ -15,7 +15,8 @@
 
 // The low-Mach equation set: a container of segregated systems (momentum and
 // continuity), each with its own linear system, solved in turn each nonlinear
-// iteration. It holds no linear system itself; the realm's calls are
+// iteration. With solve_continuity: no, continuity is not solved and the initial
+// pressure is kept. It holds no linear system itself; the realm's calls are
 // forwarded to its systems.
 
 namespace mare{
@@ -46,6 +47,10 @@ public:
     stk::mesh::Part& part,
     const InflowBoundaryConditionOptions& bc) override;
 
+  void register_symmetry_bc_fields(
+    stk::mesh::Part& part,
+    const SymmetryBoundaryConditionOptions& bc) override;
+
   void initialize_linear_system() override;
 
   void register_interior_algorithm(stk::mesh::Part* part) override;
@@ -62,6 +67,10 @@ public:
     stk::mesh::Part* part,
     const InflowBoundaryConditionOptions& bc) override;
 
+  void register_symmetry_bc(
+    stk::mesh::Part* part,
+    const SymmetryBoundaryConditionOptions& bc) override;
+
   void populate_boundary_data(const double time) override;
 
   void initialize_connectivity() override;
@@ -72,9 +81,9 @@ public:
 
   void solve_and_update() override;
 
-  // The last step scaled toward the realm's target Courant number, by at most
-  // its change factor.
-  double compute_adaptive_time_step() const override;
+  // The time step scaled toward the realm's target Courant number, evaluated
+  // with the current velocity, by at most its change factor.
+  double compute_adaptive_time_step() override;
 
   double provide_norm() const override;
 
@@ -86,8 +95,8 @@ private:
   // flow continuity last satisfied.
   void copy_lagged();
 
-  // Element Courant and cell Reynolds numbers of the current velocity; their
-  // global min and max to the log.
+  // Element Courant and cell Reynolds numbers of the current velocity and time
+  // step; their global min and max to the log.
   void compute_courant_reynolds();
 
   std::unique_ptr<MomentumEquationSystem> momentum_;
@@ -99,8 +108,6 @@ private:
   stk::mesh::Field<double>* elementCourant_ = nullptr;
 
   stk::mesh::Field<double>* elementReynolds_ = nullptr;
-
-  bool isInit_ = true;
 };
 
 } // namespace mare

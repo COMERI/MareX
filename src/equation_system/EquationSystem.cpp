@@ -95,6 +95,20 @@ EquationSystem::register_inflow_bc(
 }
 
 void
+EquationSystem::register_symmetry_bc_fields(
+  stk::mesh::Part& /*part*/,
+  const SymmetryBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
+EquationSystem::register_symmetry_bc(
+  stk::mesh::Part* /*part*/,
+  const SymmetryBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
 EquationSystem::register_solution(
   const std::string& dofName,
   stk::mesh::Field<double>& solution,
@@ -243,8 +257,6 @@ EquationSystem::assemble_and_solve(const int k)
   linsys_->copy_tpetra_to_stk(x, *increment_);
   stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
     1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
-
-  post_update();
 
   return true;
 }

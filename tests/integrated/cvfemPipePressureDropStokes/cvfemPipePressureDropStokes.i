@@ -1,16 +1,27 @@
 Simulation:
-  name: Poiseuille-Pipe-Steady-State
+  name: Pipe-Pressure-Drop-Stokes
 
 linear_solvers:
 
   - name: solve_velocity
     type: tpetra
     method: gmres
-    preconditioner: jacobi
+    preconditioner: symmetric_gauss_seidel
+    preconditioner_update: reuse
+    tolerance: 1e-5
+    max_iterations: 50
+    kspace: 50
+    output_level: 0
+
+  - name: solve_pressure
+    type: tpetra
+    method: gmres
+    preconditioner: muelu
+    muelu_xml_file_name: xml/muelu.xml
     preconditioner_update: keep
-    tolerance: 1e-8
-    max_iterations: 1000
-    kspace: 200
+    tolerance: 1e-5
+    max_iterations: 100
+    kspace: 100
     output_level: 0
 
 realms:
@@ -19,18 +30,23 @@ realms:
     mesh: mesh/3d_tet4_pipe_snapped.exo
     use_edges: no
 
+    time_step_control:
+      target_courant: 50.0
+      time_step_change_factor: 1.25
+
     equation_systems:
       name: theEqSys
       max_iterations: 1
 
       solver_system_specification:
         velocity: solve_velocity
+        pressure: solve_pressure
 
       systems:
-        - MomentumEOM:
-            name: myMomentum
+        - LowMachEOM:
+            name: myLowMach
             max_iterations: 2
-            convergence_tolerance: 1e-8
+            convergence_tolerance: 1e-10
 
     initial_conditions:
       - constant: ic_1
@@ -41,6 +57,10 @@ realms:
     material_properties:
       target_name: block_1
       specifications:
+        - name: density
+          type: constant
+          value: 1.0
+
         - name: viscosity
           type: constant
           value: 1.0e-3
@@ -51,11 +71,8 @@ realms:
       options:
 
       - pde_contributions:
-          velocity: [diffusion, body_force]
-
-      # -dp/dz of the laboratory case: (40 - 0) / 0.2
-      - source_term_parameters:
-          velocity: [0.0, 0.0, 200.0]
+          velocity: [lumped_time, diffusion, pressure]
+          pressure: [advection]
 
     boundary_conditions:
 
@@ -78,7 +95,7 @@ realms:
 
     solution_norm:
       output_frequency: 1
-      file_name: cvfemPoiseuillePipeSteadyState.dat
+      file_name: cvfemPipePressureDropStokes.dat
       spacing: 22
       precision: 15
       target_name: block_1
@@ -86,11 +103,13 @@ realms:
        - [velocity, poiseuille_pipe]
 
     output:
-      output_data_base_name: cvfemPoiseuillePipeSteadyState.e
-      output_frequency: 1
+      output_data_base_name: cvfemPipePressureDropStokes.e
+      output_frequency: 60
       output_node_set: no
       output_variables:
        - velocity
+       - pressure
+       - dpdx
        - velocity_exact
        - velocity_error
        - viscosity
@@ -99,9 +118,9 @@ Time_Integrators:
   - StandardTimeIntegrator:
       name: ti_1
       start_time: 0
-      termination_step_count: 1
-      time_step: 1.0
-      time_stepping_type: fixed
+      termination_step_count: 60
+      time_step: 1.0e-4
+      time_stepping_type: adaptive
       time_step_count: 0
       second_order_accuracy: no
 

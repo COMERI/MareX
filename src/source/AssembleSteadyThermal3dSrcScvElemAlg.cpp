@@ -113,7 +113,6 @@ void assemble_element_source(
                            scvVolume);
 
       // Element residual; the source adds no lhs.
-      double lhs[nodesPerElement * nodesPerElement] = {};
       double rhs[nodesPerElement] = {};
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
@@ -133,8 +132,8 @@ void assemble_element_source(
         scalar_source_ip<Element>(ip, scvVolume, sourceIp, rhs);
       }
 
-      // Add the element contribution into the linear system.
-      linsys.template sum_into<nodesPerElement>(nodes, lhs, rhs);
+      // Explicit term: right-hand side only, no matrix entries.
+      linsys.template sum_into_rhs<nodesPerElement>(nodes, rhs);
     });
 }
 

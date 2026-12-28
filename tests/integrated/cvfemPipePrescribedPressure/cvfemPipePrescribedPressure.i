@@ -1,16 +1,16 @@
 Simulation:
-  name: Developing-Pipe
+  name: Pipe-Prescribed-Pressure
 
 linear_solvers:
 
   - name: solve_velocity
     type: tpetra
     method: gmres
-    preconditioner: symmetric_gauss_seidel
-    preconditioner_update: reuse
-    tolerance: 1e-5
-    max_iterations: 50
-    kspace: 50
+    preconditioner: jacobi
+    preconditioner_update: keep
+    tolerance: 1e-8
+    max_iterations: 1000
+    kspace: 200
     output_level: 0
 
   - name: solve_pressure
@@ -30,10 +30,6 @@ realms:
     mesh: mesh/3d_tet4_pipe_snapped.exo
     use_edges: no
 
-    time_step_control:
-      target_courant: 2.0
-      time_step_change_factor: 1.25
-
     equation_systems:
       name: theEqSys
       max_iterations: 1
@@ -46,13 +42,20 @@ realms:
         - LowMachEOM:
             name: myLowMach
             max_iterations: 2
-            convergence_tolerance: 1e-10
+            convergence_tolerance: 1e-8
+            solve_continuity: no
 
     initial_conditions:
       - constant: ic_1
         target_name: block_1
         value:
           velocity: [0.0, 0.0, 0.0]
+
+      # p = 200 (0.2 - z), kept: continuity is not solved
+      - user_function: ic_2
+        target_name: block_1
+        user_function_name:
+          pressure: poiseuille_pipe
 
     material_properties:
       target_name: block_1
@@ -71,15 +74,16 @@ realms:
       options:
 
       - pde_contributions:
-          velocity: [lumped_time_advection_diffusion]
+          velocity: [diffusion, pressure]
           pressure: [advection]
 
     boundary_conditions:
 
-    - inflow_boundary_condition: bc_left
+    - open_boundary_condition: bc_left
       target_name: surface_2
-      inflow_user_data:
-        velocity: [0.0, 0.0, 2.5]
+      open_user_data:
+        pressure: 40.0
+        velocity: [0.0, 0.0, 0.0]
 
     - open_boundary_condition: bc_right
       target_name: surface_1
@@ -94,16 +98,16 @@ realms:
 
     solution_norm:
       output_frequency: 1
-      file_name: cvfemDevelopingPipe.dat
+      file_name: cvfemPipePrescribedPressure.dat
       spacing: 22
       precision: 15
-      target_name: surface_1
+      target_name: block_1
       dof_user_function_pair:
        - [velocity, poiseuille_pipe]
 
     output:
-      output_data_base_name: cvfemDevelopingPipe.e
-      output_frequency: 100
+      output_data_base_name: cvfemPipePrescribedPressure.e
+      output_frequency: 1
       output_node_set: no
       output_variables:
        - velocity
@@ -117,9 +121,9 @@ Time_Integrators:
   - StandardTimeIntegrator:
       name: ti_1
       start_time: 0
-      termination_step_count: 100
-      time_step: 1.0e-4
-      time_stepping_type: adaptive
+      termination_step_count: 1
+      time_step: 1.0
+      time_stepping_type: fixed
       time_step_count: 0
       second_order_accuracy: no
 

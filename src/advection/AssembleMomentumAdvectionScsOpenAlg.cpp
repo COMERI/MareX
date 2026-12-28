@@ -295,7 +295,7 @@ void assemble_open_momentum_advection(
               : uEntrain * normal[i] + uSpecBip[i] - uSpecNormal * normal[i];
 
             // flux
-            rhs[row] -= mdot * uAdvected + pOpenBip * area[i];
+            rhs[row] -= mdot * uAdvected;
 
             // d(mdot u_i)/du_i, leaving only
             if (leaving) {

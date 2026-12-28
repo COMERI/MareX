@@ -70,6 +70,7 @@ set(APP_SOURCES
     src/env/MareXEnv.cpp
     src/input/InputOptions.cpp
     src/initial_condition/ConstantInitialCondition.cpp
+    src/initial_condition/UserFunctionInitialCondition.cpp
     src/boundary_data/ConstantBoundaryData.cpp
     src/boundary_data/UserFunctionBoundaryData.cpp
     src/property/ConstantMaterialProperty.cpp
@@ -95,6 +96,7 @@ set(APP_SOURCES
     src/penalty/AssembleDiffusionScsPenaltyWallAlg.cpp
     src/penalty/AssembleMomentumPenaltyVelocityScsAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsOpenAlg.cpp
+    src/diffusion/AssembleMomentumScsSymmetryAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
     src/time/AssembleMomentumTimeScvElemAlg.cpp
@@ -103,6 +105,9 @@ set(APP_SOURCES
     src/continuity/AssembleContinuityScsInflowAlg.cpp
     src/advection/AssembleMomentumAdvectionScsElemAlg.cpp
     src/advection/AssembleMomentumAdvectionScsOpenAlg.cpp
+    src/pressure/AssembleMomentumPressureScsElemAlg.cpp
+    src/pressure/AssembleMomentumPressureScsBoundaryAlg.cpp
+    src/pressure/AssembleMomentumPressureScsOpenAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
     src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
@@ -356,21 +361,29 @@ add_mare_convergence_test(cvfemHCMMSConvTet4 cvfemHCMMSConvergence 4 1.0e-8 1.8
 add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
 
-# steady Poiseuille pipe flow against the exact profile on one mesh: no
-# order check
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet4_pipe_snapped)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet4_pipe_snapped)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet10_pipe_snapped)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet10_pipe_snapped)
-# low-Mach pipe start-up from rest (pressure-driven, 20 steps) against the
-# Poiseuille profile on one mesh: regression only, no order check
-add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 1 1.0e-8 0 3d_tet4_pipe_snapped)
-add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 2 1.0e-8 0 3d_tet4_pipe_snapped)
-# steady Stokes developing pipe, uniform inflow to an open boundary: regression
-# only
-add_mare_convergence_test(cvfemDevelopingPipeStokes cvfemDevelopingPipeStokes 1 1.0e-8 0 3d_tet4_pipe_snapped)
-add_mare_convergence_test(cvfemDevelopingPipeStokes cvfemDevelopingPipeStokes 2 1.0e-8 0 3d_tet4_pipe_snapped)
-# low-Mach developing pipe, uniform inflow to an open boundary, to steady
-# state (100 steps): error of the developed profile at the outlet
-add_mare_convergence_test(cvfemDevelopingPipe cvfemDevelopingPipe 1 1.0e-8 0 3d_tet4_pipe_snapped)
-add_mare_convergence_test(cvfemDevelopingPipe cvfemDevelopingPipe 2 1.0e-8 0 3d_tet4_pipe_snapped)
+# low-Mach duct, 1x2x10: uniform inflow, open, walls and symmetry planes, 30
+# steps
+add_mare_regression_test(cvfemDuctInflowTet4 4 1.0e-10)
+add_mare_regression_test(cvfemDuctInflowTet10 4 1.0e-10)
+
+# low-Mach pipe, uniform inflow to an open boundary, to steady state (100
+# steps): error of the developed profile at the outlet
+add_mare_convergence_test(cvfemPipeInflowTet4 cvfemPipeInflow 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPipeInflowTet4 cvfemPipeInflow 2 1.0e-8 0 3d_tet4_pipe_snapped)
+
+# low-Mach pipe driven by the open pressures, start-up from rest (20 steps),
+# against the Poiseuille profile on one mesh: regression only, no order check
+add_mare_convergence_test(cvfemPipePressureDropTet4 cvfemPipePressureDrop 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPipePressureDropTet4 cvfemPipePressureDrop 2 1.0e-8 0 3d_tet4_pipe_snapped)
+
+# Stokes pipe driven by the open pressures, to steady state (60 steps),
+# against the Poiseuille profile on one mesh: no order check
+add_mare_convergence_test(cvfemPipePressureDropStokesTet4 cvfemPipePressureDropStokes 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPipePressureDropStokesTet4 cvfemPipePressureDropStokes 2 1.0e-8 0 3d_tet4_pipe_snapped)
+
+# Stokes pipe with the exact pressure prescribed and no continuity solve: one
+# linear momentum solve against the Poiseuille profile, no order check
+add_mare_convergence_test(cvfemPipePrescribedPressureTet4 cvfemPipePrescribedPressure 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPipePrescribedPressureTet4 cvfemPipePrescribedPressure 2 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPipePrescribedPressureTet10 cvfemPipePrescribedPressure 1 1.0e-8 0 3d_tet10_pipe_snapped)
+add_mare_convergence_test(cvfemPipePrescribedPressureTet10 cvfemPipePrescribedPressure 2 1.0e-8 0 3d_tet10_pipe_snapped)

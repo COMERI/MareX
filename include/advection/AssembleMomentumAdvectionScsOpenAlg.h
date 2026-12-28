@@ -22,14 +22,14 @@ struct TimeState;
 
 class LinearSystem;
 
-// Advection and pressure flux of momentum through an open boundary,
-// mdot u_i + p_bip A_i, in residual form into the 3x3 block system. The mass
+// Advection flux of momentum through an open boundary, mdot u_i, in residual
+// form into the 3x3 block system. The mass
 // flow is the open one of continuity (with its pressure penalty), computed
 // on the fly from the lagged velocity and G p and the current pressure.
 // Leaving (mdot > 0) the boundary velocity is advected (implicit); entering,
 // the normal velocity mdot/(rho |A|) and the tangential part of the specified
-// velocity (open_velocity_bc). p_bip is the open pressure (static, or total
-// entering with open_total_pressure_factor 1).
+// velocity (open_velocity_bc). The pressure penalty uses the open pressure
+// (static, or total entering with open_total_pressure_factor 1).
 class AssembleMomentumAdvectionScsOpenAlg
   : public TopologyDispatch<AssembleMomentumAdvectionScsOpenAlg, SolverAlgorithm>
 {

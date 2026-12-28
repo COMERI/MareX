@@ -37,7 +37,6 @@ void assemble_penalty_velocity(
   const auto& velocityBcData,
   const auto& massVelocityBcData,
   const auto& densityData,
-  const auto& pressureData,
   const auto& viscosityData,
   const auto& linsys,
   const double penaltyFactor,
@@ -156,10 +155,9 @@ void assemble_penalty_velocity(
         }
       }
 
-      // Face coordinates, viscosity, pressure, specified velocity and rho u of
-      // the mass flow in side order, so the area vector points outward.
+      // Face coordinates, viscosity, specified velocity and rho u of the mass
+      // flow in side order, so the area vector points outward.
       double faceViscosity[nodesPerFace];
-      double facePressure[nodesPerFace];
       double faceRhoU[nodesPerFace * spatialDim];
       double faceVelocityBc[nodesPerFace * spatialDim];
 
@@ -178,8 +176,6 @@ void assemble_penalty_velocity(
         }
         faceViscosity[faceNode] =
           viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        facePressure[faceNode] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
       // Face geometry and element gradients at the face integration points.
@@ -196,9 +192,8 @@ void assemble_penalty_velocity(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // Viscosity, pressure, velocity, specified velocity and rho u at the ip.
+        // Viscosity, velocity, specified velocity and rho u at the ip.
         double viscosity = 0.0;
-        double pressureBip = 0.0;
         double velocityBip[spatialDim] = {};
         double velocityBcBip[spatialDim] = {};
         double rhoUBip[spatialDim] = {};
@@ -206,7 +201,6 @@ void assemble_penalty_velocity(
           const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
           const double r = shapeFcn(ip, faceNode);
           viscosity += r * faceViscosity[faceNode];
-          pressureBip += r * facePressure[faceNode];
           for (int dim = 0; dim < spatialDim; ++dim) {
             velocityBip[dim] += r * nodalVelocity[node * spatialDim + dim];
             velocityBcBip[dim] += r * faceVelocityBc[faceNode * spatialDim + dim];
@@ -258,12 +252,11 @@ void assemble_penalty_velocity(
 
             const int row = nearestNode * spatialDim + i;
 
-            // intFlux_i = mdot u_i,spec,bip + p_bip A_i - tau_ij A_j
+            // intFlux_i = mdot u_i,spec,bip - tau_ij A_j
             //             + lambda (u_i,bip - u_i,spec,bip) |A|;
             // div(u) part explicit
             double intFlux =
               mdot * velocityBcBip[i]
-              + pressureBip * areaVec(ip, s, i)
               + penalty * (velocityBip[i] - velocityBcBip[i])
               + 2.0 / 3.0 * viscosity * divU * areaVec(ip, s, i) * divUScaling;
 
@@ -317,7 +310,6 @@ AssembleMomentumPenaltyVelocityScsAlg(
   stk::mesh::Field<double>& velocityBc,
   stk::mesh::Field<double>& massVelocityBc,
   stk::mesh::Field<double>& density,
-  stk::mesh::Field<double>& pressure,
   stk::mesh::Field<double>& viscosity,
   const double penaltyFactor,
   const double divUScaling)
@@ -327,7 +319,6 @@ AssembleMomentumPenaltyVelocityScsAlg(
     velocityBc_(velocityBc),
     massVelocityBc_(massVelocityBc),
     density_(density),
-    pressure_(pressure),
     viscosity_(viscosity),
     penaltyFactor_(penaltyFactor),
     divUScaling_(divUScaling)
@@ -385,11 +376,6 @@ AssembleMomentumPenaltyVelocityScsAlg::execute_face_element(
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto pressureData =
-    pressure_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
@@ -441,7 +427,6 @@ AssembleMomentumPenaltyVelocityScsAlg::execute_face_element(
         velocityBcData,
         massVelocityBcData,
         densityData,
-        pressureData,
         viscosityData,
         linsysHandle,
         penaltyFactor,

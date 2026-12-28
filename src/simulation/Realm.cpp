@@ -11,22 +11,24 @@
 #include "env/MareXEnv.h"
 #include "equation_system/HeatCondEquationSystem.h"
 #include "equation_system/LowMachEquationSystem.h"
-#include "equation_system/MomentumEquationSystem.h"
 #include "gradient/ComputeNodalVolumeDriver.h"
 #include "gradient/ComputeNodalVolumeScvElemAlg.h"
 #include "initial_condition/ConstantInitialCondition.h"
+#include "initial_condition/UserFunctionInitialCondition.h"
 #include "post_processing/SolutionNormPostProcessing.h"
 #include "property/ConstantMaterialProperty.h"
 #include "simulation/Mesh.h"
 
 #include <Kokkos_Core.hpp>
 
+#include <stk_mesh/base/Comm.hpp>
 #include <stk_mesh/base/FieldBLAS.hpp>
 
 #include <algorithm>
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <vector>
 
 namespace mare{
 
@@ -48,10 +50,6 @@ Realm::Realm(
     else if (system.type == "LowMachEOM") {
       systems_.push_back(
         std::make_unique<LowMachEquationSystem>(*this, system));
-    }
-    else if (system.type == "MomentumEOM") {
-      systems_.push_back(
-        std::make_unique<MomentumEquationSystem>(*this, system));
     }
     else {
       throw std::runtime_error("Realm: unknown equation system " + system.type);
@@ -129,7 +127,7 @@ Realm::initialize(const double startTime)
   populate_boundary_data(startTime);
   initialize_connectivity();
   initial_work();
-  initialize_post_processing();
+  initialize_post_processing(startTime);
   create_output_mesh(startTime);
 
   MareXEnv::self().marexOutputP0()
@@ -137,7 +135,8 @@ Realm::initialize(const double startTime)
     << interiorParts_.size() << " interior part(s), "
     << wallSideBlocks_.size() << " wall sideblock(s), "
     << openSideBlocks_.size() << " open sideblock(s), "
-    << inflowSideBlocks_.size() << " inflow sideblock(s)" << std::endl;
+    << inflowSideBlocks_.size() << " inflow sideblock(s), "
+    << symmetrySideBlocks_.size() << " symmetry sideblock(s)" << std::endl;
 }
 
 void
@@ -184,6 +183,10 @@ Realm::setup_parts()
   for (const InflowBoundaryConditionOptions& bc : options_.inflowBoundaryConditions) {
     sideBlocks(bc, inflowSideBlocks_);
   }
+  for (const SymmetryBoundaryConditionOptions& bc :
+       options_.symmetryBoundaryConditions) {
+    sideBlocks(bc, symmetrySideBlocks_);
+  }
 }
 
 void
@@ -214,6 +217,9 @@ Realm::setup_bc_fields()
     for (const auto& [sideBlock, bc] : inflowSideBlocks_) {
       system->register_inflow_bc_fields(*sideBlock, *bc);
     }
+    for (const auto& [sideBlock, bc] : symmetrySideBlocks_) {
+      system->register_symmetry_bc_fields(*sideBlock, *bc);
+    }
   }
 }
 
@@ -239,6 +245,10 @@ Realm::setup_initial_conditions()
       initialConditions_.push_back(
         std::make_unique<ConstantInitialCondition>(meta(), name, values, icParts));
     }
+    for (const auto& [name, function] : ic.userFunctions) {
+      initialConditions_.push_back(std::make_unique<UserFunctionInitialCondition>(
+        *this, name, function, icParts, simulation_.timeIntegrator.startTime));
+    }
   }
 }
 
@@ -255,6 +265,14 @@ void
 Realm::populate_mesh()
 {
   mesh_->populate();
+
+  // Locally owned entities summed over ranks: shared nodes count once.
+  std::vector<size_t> counts;
+  stk::mesh::comm_mesh_counts(bulk(), counts);
+  MareXEnv::self().marexOutputP0()
+    << "Realm " << options_.name << ": "
+    << counts[stk::topology::ELEMENT_RANK] << " elements, "
+    << counts[stk::topology::NODE_RANK] << " nodes" << std::endl;
 }
 
 void
@@ -316,6 +334,9 @@ Realm::setup_bc()
     for (const auto& [sideBlock, bc] : inflowSideBlocks_) {
       system->register_inflow_bc(sideBlock, *bc);
     }
+    for (const auto& [sideBlock, bc] : symmetrySideBlocks_) {
+      system->register_symmetry_bc(sideBlock, *bc);
+    }
   }
 }
 
@@ -338,16 +359,19 @@ Realm::initialize_connectivity()
 void
 Realm::initial_work()
 {
+  MareXEnv::self().marexOutputP0()
+    << "Realm " << options_.name << ": processing initial work" << std::endl;
+
   for (auto& system : systems_) {
     system->initial_work();
   }
 }
 
 void
-Realm::initialize_post_processing()
+Realm::initialize_post_processing(const double startTime)
 {
   if (solutionNorm_) {
-    solutionNorm_->initialize();
+    solutionNorm_->initialize(startTime);
   }
 }
 
@@ -382,7 +406,7 @@ Realm::advance()
 }
 
 double
-Realm::compute_adaptive_time_step() const
+Realm::compute_adaptive_time_step()
 {
   double timeStep = std::numeric_limits<double>::max();
   for (const auto& system : systems_) {

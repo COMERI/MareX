@@ -246,11 +246,16 @@ void parse_equation_systems(const YAML::Node& node, RealmOptions& realm)
   }
   for (const YAML::Node& entry : systems) {
     const auto [type, body] = single_entry(entry, "systems");
-    if (type != "HeatConduction" && type != "LowMachEOM" &&
-        type != "MomentumEOM") {
+    if (type != "HeatConduction" && type != "LowMachEOM") {
       input_error(entry, "systems", "unknown equation system '" + type + "'");
     }
-    check_keys(body, type, {"name", "max_iterations", "convergence_tolerance"});
+    if (type == "LowMachEOM") {
+      check_keys(body, type, {"name", "max_iterations", "convergence_tolerance",
+                              "solve_continuity"});
+    }
+    else {
+      check_keys(body, type, {"name", "max_iterations", "convergence_tolerance"});
+    }
 
     EquationSystemOptions system;
     system.type = type;
@@ -259,16 +264,30 @@ void parse_equation_systems(const YAML::Node& node, RealmOptions& realm)
       optional(body, "max_iterations", system.maxIterations, type);
     system.convergenceTolerance =
       optional(body, "convergence_tolerance", system.convergenceTolerance, type);
+    system.solveContinuity =
+      optional(body, "solve_continuity", system.solveContinuity, type);
     realm.systems.push_back(system);
   }
 }
 
+// The first key gives the kind: constant values, or user functions.
 InitialConditionOptions parse_initial_condition(const YAML::Node& node)
 {
   const std::string where = "initial_conditions";
-  check_keys(node, where, {"constant", "target_name", "value"});
-
   InitialConditionOptions options;
+
+  if (node["user_function"]) {
+    check_keys(node, where, {"user_function", "target_name", "user_function_name"});
+    options.name = required<std::string>(node, "user_function", where);
+    options.targetNames = target_names(node, where);
+    if (!node["user_function_name"]) {
+      input_error(node, where, "missing required key 'user_function_name'");
+    }
+    options.userFunctions = user_functions(node["user_function_name"], where);
+    return options;
+  }
+
+  check_keys(node, where, {"constant", "target_name", "value"});
   options.name = required<std::string>(node, "constant", where);
   options.targetNames = target_names(node, where);
   // A number for a scalar field, a list of numbers for a vector field.
@@ -466,6 +485,24 @@ InflowBoundaryConditionOptions parse_inflow_bc(const YAML::Node& node)
   return options;
 }
 
+// The value of symmetry_boundary_condition is only a name; it takes no data.
+SymmetryBoundaryConditionOptions parse_symmetry_bc(const YAML::Node& node)
+{
+  const std::string where = "boundary_conditions";
+  check_keys(node, where,
+             {"symmetry_boundary_condition", "target_name", "symmetry_user_data"});
+
+  SymmetryBoundaryConditionOptions options;
+  options.name = required<std::string>(node, "symmetry_boundary_condition", where);
+  options.targetNames = target_names(node, where);
+
+  const YAML::Node data = node["symmetry_user_data"];
+  if (data && data.size() > 0) {
+    input_error(data, where, "symmetry_user_data must be empty");
+  }
+  return options;
+}
+
 OutputOptions parse_output(const YAML::Node& node)
 {
   const std::string where = "output";
@@ -574,6 +611,9 @@ RealmOptions parse_realm(const YAML::Node& node)
     }
     else if (bc["inflow_boundary_condition"]) {
       realm.inflowBoundaryConditions.push_back(parse_inflow_bc(bc));
+    }
+    else if (bc["symmetry_boundary_condition"]) {
+      realm.symmetryBoundaryConditions.push_back(parse_symmetry_bc(bc));
     }
     else {
       realm.wallBoundaryConditions.push_back(parse_wall_bc(bc));
@@ -771,7 +811,9 @@ void print_options(std::ostream& os, const SimulationOptions& options)
        << ", nonlinear iterations " << r.nonlinearIterations << "\n";
     for (const EquationSystemOptions& e : r.systems) {
       os << "      " << e.type << " " << e.name << ": max iterations "
-         << e.maxIterations << ", tolerance " << e.convergenceTolerance << "\n";
+         << e.maxIterations << ", tolerance " << e.convergenceTolerance
+         << (e.solveContinuity ? "" : ", continuity not solved: initial pressure kept")
+         << "\n";
     }
     for (const auto& [dof, solver] : r.solverSpecification) {
       os << "      " << dof << " solved with " << solver << "\n";
@@ -795,6 +837,9 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       for (const auto& [field, values] : ic.vectorValues) {
         os << (ic.values.empty() ? "" : ", ") << field << " = ";
         print_vector(os, values);
+      }
+      for (const auto& [field, function] : ic.userFunctions) {
+        os << field << " = " << function << " ";
       }
       os << "\n";
     }
@@ -838,6 +883,11 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       else {
         print_vector(os, bc.velocity);
       }
+      os << "\n";
+    }
+    for (const SymmetryBoundaryConditionOptions& bc : r.symmetryBoundaryConditions) {
+      os << "    symmetry " << bc.name << " on ";
+      print_names(os, bc.targetNames);
       os << "\n";
     }
     os << "    output " << r.output.fileName << " every " << r.output.frequency

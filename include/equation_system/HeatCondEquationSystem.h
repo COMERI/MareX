@@ -12,19 +12,15 @@
 
 #include <stk_mesh/base/Field.hpp>
 
-#include <memory>
 #include <string>
 #include <vector>
 
 // Heat conduction, rho cp dT/dt = div(k grad T), solved for the temperature
 // increment. Interior terms come from pde_contributions (time, diffusion);
 // walls are a weak temperature (penalty), convection or adiabatic, chosen by
-// the wall user data. The projected nodal gradient dtdx (SCS) is computed
-// before the first iteration and after each update.
+// the wall user data.
 
 namespace mare{
-
-class ComputeNodalGradScalarDriver;
 
 class HeatCondEquationSystem : public EquationSystem
 {
@@ -46,18 +42,7 @@ public:
     stk::mesh::Part* part,
     const WallBoundaryConditionOptions& bc) override;
 
-  void solve_and_update() override;
-
 private:
-
-  void post_update() override;
-
-  // dtdx from the SCS interior and boundary algorithms; timed as misc.
-  void compute_projected_nodal_gradient();
-
-  std::unique_ptr<ComputeNodalGradScalarDriver> gradDriver_;
-
-  bool isInit_ = true;
 
   // Interior terms of the temperature equation.
   std::vector<std::string> terms_;
@@ -70,7 +55,6 @@ private:
   stk::mesh::Field<double>* temperatureBc_ = nullptr;
   stk::mesh::Field<double>* heatTransferCoeff_ = nullptr;
   stk::mesh::Field<double>* referenceTemperature_ = nullptr;
-  stk::mesh::Field<double>* dtdx_ = nullptr;
 };
 
 } // namespace mare

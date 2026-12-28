@@ -35,9 +35,9 @@
 //     initialize_connectivity()
 //     initial_work()                        before the initial output
 //   each time step:
+//     compute_adaptive_time_step()          sets the step, if adaptive
 //     pre_timestep_work(time)               at the new time
 //     solve_and_update()
-//     compute_adaptive_time_step()          before the next step, if adaptive
 //     provide_norm()                        for the log and regression tests
 
 namespace mare{
@@ -72,6 +72,11 @@ public:
     stk::mesh::Part& part,
     const InflowBoundaryConditionOptions& bc);
 
+  // Symmetry planes; nothing by default.
+  virtual void register_symmetry_bc_fields(
+    stk::mesh::Part& part,
+    const SymmetryBoundaryConditionOptions& bc);
+
   // The linear system on the local ids' nodes, and its driver.
   virtual void initialize_linear_system();
 
@@ -90,6 +95,11 @@ public:
   virtual void register_inflow_bc(
     stk::mesh::Part* part,
     const InflowBoundaryConditionOptions& bc);
+
+  // Symmetry planes; nothing by default.
+  virtual void register_symmetry_bc(
+    stk::mesh::Part* part,
+    const SymmetryBoundaryConditionOptions& bc);
 
   // Every boundary data at the start time, once.
   virtual void populate_boundary_data(const double time);
@@ -121,8 +131,8 @@ public:
   // false when converged.
   bool assemble_and_solve(const int k);
 
-  // The next time step the system asks for; no limit by default.
-  virtual double compute_adaptive_time_step() const
+  // The time step the system asks for; no limit by default.
+  virtual double compute_adaptive_time_step()
   {
     return std::numeric_limits<double>::max();
   }
@@ -179,9 +189,6 @@ protected:
   // Boundary fields set at the start and, if time dependent, before every
   // step; registered in register_wall_bc.
   std::vector<std::unique_ptr<BoundaryData>> boundaryData_;
-
-  // Called by solve_and_update after each solution += increment.
-  virtual void post_update() {}
 
   void add_boundary_data(std::unique_ptr<BoundaryData> data);
 

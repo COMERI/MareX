@@ -34,10 +34,10 @@ TimeIntegrator::run()
 
   for (int step = firstStep; step <= lastStep; ++step) {
 
-    // The Courant numbers of the last step set the next one.
-    if (options_.adaptive && step > firstStep) {
+    // The Courant number of the current velocity sets the time step.
+    if (options_.adaptive) {
       double timeStep = std::numeric_limits<double>::max();
-      for (const Realm* realm : realms_) {
+      for (Realm* realm : realms_) {
         timeStep = std::min(timeStep, realm->compute_adaptive_time_step());
       }
       timeState_.timeStep = timeStep;

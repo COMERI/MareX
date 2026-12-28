@@ -56,7 +56,7 @@ SolutionNormPostProcessing::SolutionNormPostProcessing(
 }
 
 void
-SolutionNormPostProcessing::initialize()
+SolutionNormPostProcessing::initialize(const double startTime)
 {
   const stk::mesh::MetaData& meta = realm_.meta();
   for (DofNorm& norm : norms_) {
@@ -75,6 +75,25 @@ SolutionNormPostProcessing::initialize()
          << std::setw(w) << "Node Count" << std::setw(w) << "Loo"
          << std::setw(w) << "L1" << std::setw(w) << "L2" << std::endl;
   }
+
+  compute_error(startTime);
+}
+
+void
+SolutionNormPostProcessing::compute_error(const double time)
+{
+  // exact and error on the device: error = dof - exact.
+  for (DofNorm& norm : norms_) {
+    const stk::mesh::Selector onError =
+      stk::mesh::selectUnion(parts_) & stk::mesh::selectField(*norm.dof);
+    fill_nodal_user_function(
+      norm.dofName, norm.functionName, realm_.bulk(), realm_.coordinates(),
+      *norm.exact, onError, time);
+    stk::mesh::field_copy<stk::ngp::DeviceSpace>(
+      *norm.dof, *norm.error, onError, stk::ngp::ExecSpace());
+    stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
+      -1.0, *norm.exact, *norm.error, onError);
+  }
 }
 
 void
@@ -83,6 +102,8 @@ SolutionNormPostProcessing::execute(const int step, const double time)
   if (step % options_.outputFrequency != 0) {
     return;
   }
+
+  compute_error(time);
 
   stk::mesh::BulkData& bulk = realm_.bulk();
   const stk::mesh::MetaData& meta = realm_.meta();
@@ -98,17 +119,6 @@ SolutionNormPostProcessing::execute(const int step, const double time)
   std::ostream& log = MareXEnv::self().marexOutputP0();
 
   for (DofNorm& norm : norms_) {
-    // exact and error on the device: error = dof - exact.
-    const stk::mesh::Selector onError =
-      targets & stk::mesh::selectField(*norm.dof);
-    fill_nodal_user_function(
-      norm.dofName, norm.functionName, bulk, realm_.coordinates(), *norm.exact,
-      onError, time);
-    stk::mesh::field_copy<stk::ngp::DeviceSpace>(
-      *norm.dof, *norm.error, onError, stk::ngp::ExecSpace());
-    stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
-      -1.0, *norm.exact, *norm.error, onError);
-
     // Device reductions, summed over ranks.
     double loo = 0.0;
     double l1 = 0.0;

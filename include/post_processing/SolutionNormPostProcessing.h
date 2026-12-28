@@ -39,13 +39,17 @@ public:
     const SolutionNormOptions& options,
     const stk::mesh::PartVector& parts);
 
-  // After populate: find the dof fields and write the file header.
-  void initialize();
+  // After populate: find the dof fields, write the file header and fill the
+  // exact and error fields for the initial output.
+  void initialize(const double startTime);
 
   // The norms, if the step is a multiple of the output frequency.
   void execute(const int step, const double time);
 
 private:
+
+  // The exact and error fields of every dof at the time.
+  void compute_error(const double time);
 
   Realm& realm_;
 

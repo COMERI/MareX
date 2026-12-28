@@ -15,8 +15,13 @@
 #include "boundary_data/UserFunctionBoundaryData.h"
 #include "diffusion/AssembleMomentumDiffusionScsElemAlg.h"
 #include "diffusion/AssembleMomentumDiffusionScsOpenAlg.h"
-#include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
+#include "diffusion/AssembleMomentumScsSymmetryAlg.h"
+#include "env/MareXEnv.h"
 #include "fused/AssembleMomentumTimeAdvDiffElemAlg.h"
+#include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
+#include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
+#include "pressure/AssembleMomentumPressureScsElemAlg.h"
+#include "pressure/AssembleMomentumPressureScsOpenAlg.h"
 #include "simulation/Realm.h"
 #include "source/AssembleMomentumBodyForceScvElemAlg.h"
 #include "time/AssembleMomentumTimeScvElemAlg.h"
@@ -72,6 +77,7 @@ MomentumEquationSystem::MomentumEquationSystem(
   int numTimeTerms = 0;
   int numAdvectionTerms = 0;
   int numDiffusionTerms = 0;
+  int numPressureTerms = 0;
   for (const std::string& term : terms_) {
     if (term == "time" || term == "lumped_time") {
       ++numTimeTerms;
@@ -82,6 +88,9 @@ MomentumEquationSystem::MomentumEquationSystem(
     else if (term == "diffusion") {
       ++numDiffusionTerms;
     }
+    else if (term == "pressure") {
+      ++numPressureTerms;
+    }
     else if (term == "time_advection_diffusion"
              || term == "lumped_time_advection_diffusion") {
       ++numTimeTerms;
@@ -89,12 +98,24 @@ MomentumEquationSystem::MomentumEquationSystem(
       ++numDiffusionTerms;
     }
   }
-  if (numTimeTerms > 1 || numAdvectionTerms > 1 || numDiffusionTerms > 1) {
+  if (numTimeTerms > 1 || numAdvectionTerms > 1 || numDiffusionTerms > 1
+      || numPressureTerms > 1) {
     throw std::runtime_error(
       "Momentum " + name()
-      + ": each of time, advection and diffusion at most once (fused terms count as each)");
+      + ": each of time, advection, diffusion and pressure at most once"
+        " (fused terms count as each)");
   }
+
+  // No advection is Stokes flow: only mdot u_i is dropped, the pressure stays.
   advection_ = numAdvectionTerms == 1;
+  pressure_ = numPressureTerms == 1;
+
+  if (!pressure_) {
+    MareXEnv::self().marexOutputP0()
+      << "WARNING: Momentum " << name()
+      << ": did you know that you are missing a pressure contribution? Add"
+         " pressure to pde_contributions velocity" << std::endl;
+  }
 
   for (const std::string& term : terms_) {
     if (term == "body_force") {
@@ -107,7 +128,8 @@ MomentumEquationSystem::MomentumEquationSystem(
       }
       bodyForce_ = {force->second[0], force->second[1], force->second[2]};
     }
-    else if (term != "diffusion" && term != "time" && term != "lumped_time"
+    else if (term != "diffusion" && term != "pressure" && term != "time"
+             && term != "lumped_time"
              && term != "advection" && term != "time_advection_diffusion"
              && term != "lumped_time_advection_diffusion") {
       throw std::runtime_error(
@@ -169,8 +191,6 @@ MomentumEquationSystem::register_wall_bc_fields(
                                    ? stk::io::FieldOutputType::VECTOR_3D
                                    : stk::io::FieldOutputType::VECTOR_2D);
   stk::mesh::put_field_on_mesh(*velocityBcBlowing_, part, nDim, nullptr);
-
-  register_pressure_bc_zero(part);
 }
 
 void
@@ -207,9 +227,7 @@ MomentumEquationSystem::register_inflow_bc_fields(
                                    : stk::io::FieldOutputType::VECTOR_2D);
   stk::mesh::put_field_on_mesh(*velocityBcMass_, part, nDim, nullptr);
 
-  register_pressure_bc_zero(part);
-
-  // Without advection no momentum is carried in by the mass flow.
+  // Without advection (i.e., Stokes flow) the inflow carries no mdot u_i.
   if (!advection_) {
     velocityBcZero_ = &meta.declare_field<double>(
       stk::topology::NODE_RANK, "velocity_bc_zero");
@@ -218,36 +236,19 @@ MomentumEquationSystem::register_inflow_bc_fields(
 }
 
 void
-MomentumEquationSystem::register_pressure_bc_zero(stk::mesh::Part& part)
-{
-  // The interior pressure flux is part of advection; without it the boundary
-  // has none.
-  if (!advection_) {
-    pressureBcZero_ = &realm_.meta().declare_field<double>(
-      stk::topology::NODE_RANK, "pressure_bc_zero");
-    stk::mesh::put_field_on_mesh(*pressureBcZero_, part, nullptr);
-  }
-}
-
-stk::mesh::Field<double>&
-MomentumEquationSystem::boundary_pressure(stk::mesh::Part& part)
-{
-  if (advection_) {
-    return realm_field(realm_, "pressure");
-  }
-  add_boundary_data(
-    std::make_unique<ConstantBoundaryData>(*pressureBcZero_, part, 0.0));
-  return *pressureBcZero_;
-}
-
-void
 MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 {
+  // The advection terms take the pressure only for the stabilization in mdot;
+  // p A_i is the pressure term's.
   for (const std::string& term : terms_) {
     if (term == "diffusion") {
       driver_->add_algorithm<AssembleMomentumDiffusionScsElemAlg>(
         INTERIOR, part, realm_.coordinates(), *velocity_, *viscosity_,
         realm_.options().divUStressScaling);
+    }
+    else if (term == "pressure") {
+      driver_->add_algorithm<AssembleMomentumPressureScsElemAlg>(
+        INTERIOR, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
     else if (term == "body_force") {
       driver_->add_algorithm<AssembleMomentumBodyForceScvElemAlg>(
@@ -294,10 +295,17 @@ MomentumEquationSystem::register_wall_bc(
     *velocityBcBlowing_, *part,
     std::vector<double>(realm_.meta().spatial_dimension(), 0.0)));
 
+  // Viscous stress and penalty; mdot u_i only with blowing.
   driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
     WALL, part, realm_.coordinates(), *velocity_, *velocityBc_,
-    *velocityBcBlowing_, *density_, boundary_pressure(*part), *viscosity_,
-    penaltyFactor, realm_.options().divUStressScaling);
+    *velocityBcBlowing_, *density_, *viscosity_, penaltyFactor,
+    realm_.options().divUStressScaling);
+
+  // Pressure p A_i, with the solution's pressure.
+  if (pressure_) {
+    driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      WALL, part, realm_.coordinates(), realm_field(realm_, "pressure"));
+  }
 }
 
 void
@@ -313,11 +321,11 @@ MomentumEquationSystem::register_open_bc(
   add_boundary_data(
     std::make_unique<ConstantBoundaryData>(*openVelocityBc_, *part, velocity));
 
-  // Viscous flux with the normal component removed.
+  // Tangential viscous stress; the normal stress is the open pressure.
   driver_->add_algorithm<AssembleMomentumDiffusionScsOpenAlg>(
     OPEN, part, realm_.coordinates(), *velocity_, *viscosity_);
 
-  // Advection and the open pressure.
+  // Advection mdot u_i, leaving or entrained; none in Stokes flow.
   if (advection_) {
     driver_->add_algorithm<AssembleMomentumAdvectionScsOpenAlg>(
       OPEN, part, realm_.coordinates(), *density_, *velocity_,
@@ -326,6 +334,14 @@ MomentumEquationSystem::register_open_bc(
       realm_field(realm_, "open_total_pressure_factor"),
       realm_field(realm_, "dpdx_lagged"),
       realm_.time_state(), openPenaltyFactor);
+  }
+
+  // Pressure p A_i, with the specified open pressure.
+  if (pressure_) {
+    driver_->add_algorithm<AssembleMomentumPressureScsOpenAlg>(
+      OPEN, part, realm_.coordinates(), *density_, *velocityLagged_,
+      realm_field(realm_, "pressure_bc"),
+      realm_field(realm_, "open_total_pressure_factor"));
   }
 }
 
@@ -347,6 +363,7 @@ MomentumEquationSystem::register_inflow_bc(
       *velocityBcMass_, *part, bc.velocity));
   }
 
+  // Stokes flow: no mdot u_i.
   if (!advection_) {
     add_boundary_data(std::make_unique<ConstantBoundaryData>(
       *velocityBcZero_, *part,
@@ -354,12 +371,36 @@ MomentumEquationSystem::register_inflow_bc(
   }
 
   // Weak implementation (penalty-based); with advection the specified velocity
-  // also carries the mass, without it only the diffusion penalty acts.
+  // also carries the mass, without it (i.e., Stokes flow) only the viscous
+  // stress and penalty act.
   driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
     INFLOW, part, realm_.coordinates(), *velocity_, *velocityBcMass_,
     advection_ ? *velocityBcMass_ : *velocityBcZero_, *density_,
-    boundary_pressure(*part), *viscosity_, penaltyFactor,
+    *viscosity_, penaltyFactor, realm_.options().divUStressScaling);
+
+  // Pressure p A_i, with the solution's pressure.
+  if (pressure_) {
+    driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      INFLOW, part, realm_.coordinates(), realm_field(realm_, "pressure"));
+  }
+}
+
+void
+MomentumEquationSystem::register_symmetry_bc(
+  stk::mesh::Part* part,
+  const SymmetryBoundaryConditionOptions& /*bc*/)
+{
+  // Normal viscous stress; no tangential stress (free slip), no mdot u_i and no
+  // penalty.
+  driver_->add_algorithm<AssembleMomentumScsSymmetryAlg>(
+    SYMMETRY, part, realm_.coordinates(), *velocity_, *viscosity_,
     realm_.options().divUStressScaling);
+
+  // Pressure p A_i, with the solution's pressure.
+  if (pressure_) {
+    driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      SYMMETRY, part, realm_.coordinates(), realm_field(realm_, "pressure"));
+  }
 }
 
 void
