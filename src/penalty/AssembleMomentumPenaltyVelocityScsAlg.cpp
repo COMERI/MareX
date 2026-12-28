@@ -5,12 +5,11 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#include "diffusion/AssembleMomentumDiffusionScsPenaltyWallAlg.h"
+#include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
 
 #include "linear_system/LinearSystem.h"
 
 #include <Kokkos_Core.hpp>
-
 
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Selector.hpp>
@@ -30,12 +29,15 @@ using TeamHandle = typename TeamPolicy::member_type;
 
 template <typename FaceElement, typename Element>
 KOKKOS_FUNCTION
-void assemble_face_momentum_flux(
+void assemble_penalty_velocity(
   const TeamHandle& team,
   const stk::mesh::NgpMesh& ngpMesh,
   const auto& coordinatesData,
   const auto& velocityData,
   const auto& velocityBcData,
+  const auto& massVelocityBcData,
+  const auto& densityData,
+  const auto& pressureData,
   const auto& viscosityData,
   const auto& linsys,
   const double penaltyFactor,
@@ -154,21 +156,30 @@ void assemble_face_momentum_flux(
         }
       }
 
-      // Face coordinates, viscosity and specified velocity in side order, so
-      // the area vector points outward.
+      // Face coordinates, viscosity, pressure, specified velocity and rho u of
+      // the mass flow in side order, so the area vector points outward.
       double faceViscosity[nodesPerFace];
+      double facePressure[nodesPerFace];
+      double faceRhoU[nodesPerFace * spatialDim];
       double faceVelocityBc[nodesPerFace * spatialDim];
 
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
         const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
         auto velocityBc = velocityBcData.entity_values(nodes[node]);
+        auto massVelocityBc = massVelocityBcData.entity_values(nodes[node]);
+        const double density =
+          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
         for (int dim = 0; dim < spatialDim; ++dim) {
           faceCoordinates(faceNode, dim) = coordinates(node, dim);
           faceVelocityBc[faceNode * spatialDim + dim] =
             velocityBc(stk::mesh::ComponentIdx(dim));
+          faceRhoU[faceNode * spatialDim + dim] =
+            density * massVelocityBc(stk::mesh::ComponentIdx(dim));
         }
         faceViscosity[faceNode] =
           viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        facePressure[faceNode] =
+          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
       // Face geometry and element gradients at the face integration points.
@@ -185,17 +196,21 @@ void assemble_face_momentum_flux(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // Viscosity, velocity and specified velocity at the ip.
+        // Viscosity, pressure, velocity, specified velocity and rho u at the ip.
         double viscosity = 0.0;
+        double pressureBip = 0.0;
         double velocityBip[spatialDim] = {};
         double velocityBcBip[spatialDim] = {};
+        double rhoUBip[spatialDim] = {};
         for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
           const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
           const double r = shapeFcn(ip, faceNode);
           viscosity += r * faceViscosity[faceNode];
+          pressureBip += r * facePressure[faceNode];
           for (int dim = 0; dim < spatialDim; ++dim) {
             velocityBip[dim] += r * nodalVelocity[node * spatialDim + dim];
             velocityBcBip[dim] += r * faceVelocityBc[faceNode * spatialDim + dim];
+            rhoUBip[dim] += r * faceRhoU[faceNode * spatialDim + dim];
           }
         }
 
@@ -233,14 +248,23 @@ void assemble_face_momentum_flux(
           const double penalty =
             penaltyFactor * viscosity * inverseLength * aMag;
 
+          // Specified mass flow.
+          double mdot = 0.0;
+          for (int dim = 0; dim < spatialDim; ++dim) {
+            mdot += rhoUBip[dim] * areaVec(ip, s, dim);
+          }
+
           for (int i = 0; i < spatialDim; ++i) {
 
             const int row = nearestNode * spatialDim + i;
 
-            // intFlux_i = -tau_ij A_j + lambda (u_i,bip - u_i,spec,bip) |A|;
+            // intFlux_i = mdot u_i,spec,bip + p_bip A_i - tau_ij A_j
+            //             + lambda (u_i,bip - u_i,spec,bip) |A|;
             // div(u) part explicit
             double intFlux =
-              penalty * (velocityBip[i] - velocityBcBip[i])
+              mdot * velocityBcBip[i]
+              + pressureBip * areaVec(ip, s, i)
+              + penalty * (velocityBip[i] - velocityBcBip[i])
               + 2.0 / 3.0 * viscosity * divU * areaVec(ip, s, i) * divUScaling;
 
             for (int node = 0; node < nodesPerElement; ++node) {
@@ -283,14 +307,17 @@ void assemble_face_momentum_flux(
 } // namespace
 
 
-AssembleMomentumDiffusionScsPenaltyWallAlg::
-AssembleMomentumDiffusionScsPenaltyWallAlg(
+AssembleMomentumPenaltyVelocityScsAlg::
+AssembleMomentumPenaltyVelocityScsAlg(
   stk::mesh::BulkData& bulk,
   stk::mesh::Part* part,
   LinearSystem& linsys,
   stk::mesh::Field<double>& coordinates,
   stk::mesh::Field<double>& velocity,
   stk::mesh::Field<double>& velocityBc,
+  stk::mesh::Field<double>& massVelocityBc,
+  stk::mesh::Field<double>& density,
+  stk::mesh::Field<double>& pressure,
   stk::mesh::Field<double>& viscosity,
   const double penaltyFactor,
   const double divUScaling)
@@ -298,6 +325,9 @@ AssembleMomentumDiffusionScsPenaltyWallAlg(
     coordinates_(coordinates),
     velocity_(velocity),
     velocityBc_(velocityBc),
+    massVelocityBc_(massVelocityBc),
+    density_(density),
+    pressure_(pressure),
     viscosity_(viscosity),
     penaltyFactor_(penaltyFactor),
     divUScaling_(divUScaling)
@@ -306,13 +336,13 @@ AssembleMomentumDiffusionScsPenaltyWallAlg(
 }
 
 void
-AssembleMomentumDiffusionScsPenaltyWallAlg::initialize_connectivity()
+AssembleMomentumPenaltyVelocityScsAlg::initialize_connectivity()
 {
   linsys_.build_face_elem_to_node_graph(partVec_);
 }
 
 void
-AssembleMomentumDiffusionScsPenaltyWallAlg::execute()
+AssembleMomentumPenaltyVelocityScsAlg::execute()
 {
   dispatch_face_element();
 }
@@ -320,7 +350,7 @@ AssembleMomentumDiffusionScsPenaltyWallAlg::execute()
 
 template <typename FaceTraits, typename ElemTraits>
 void
-AssembleMomentumDiffusionScsPenaltyWallAlg::execute_face_element(
+AssembleMomentumPenaltyVelocityScsAlg::execute_face_element(
   const stk::mesh::Selector& selector)
 {
   using FaceElement = typename FaceTraits::Scs;
@@ -342,6 +372,21 @@ AssembleMomentumDiffusionScsPenaltyWallAlg::execute_face_element(
 
   auto velocityBcData =
     velocityBc_.data<
+      stk::mesh::ReadOnly,
+      DeviceSpace>();
+
+  auto massVelocityBcData =
+    massVelocityBc_.data<
+      stk::mesh::ReadOnly,
+      DeviceSpace>();
+
+  auto densityData =
+    density_.data<
+      stk::mesh::ReadOnly,
+      DeviceSpace>();
+
+  auto pressureData =
+    pressure_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
@@ -388,12 +433,15 @@ AssembleMomentumDiffusionScsPenaltyWallAlg::execute_face_element(
         bucketIds.get<ExecSpace>(
           team.league_rank());
 
-      assemble_face_momentum_flux<FaceElement, Element>(
+      assemble_penalty_velocity<FaceElement, Element>(
         team,
         ngpMesh,
         coordinatesData,
         velocityData,
         velocityBcData,
+        massVelocityBcData,
+        densityData,
+        pressureData,
         viscosityData,
         linsysHandle,
         penaltyFactor,

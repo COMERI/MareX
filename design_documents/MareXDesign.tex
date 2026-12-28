@@ -2167,8 +2167,8 @@ Term or boundary & Class & Type \\
 \texttt{INTERIOR} \\
 \texttt{body\_force} & \texttt{AssembleMomentumBodyForceScvElemAlg} &
 \texttt{INTERIOR} \\
-wall & \texttt{AssembleMomentumDiffusionScsPenaltyWallAlg} &
-\texttt{WALL} \\
+wall, inflow & \texttt{AssembleMomentumPenaltyVelocityScsAlg} &
+\texttt{WALL}, \texttt{INFLOW} \\
 open & \texttt{AssembleMomentumDiffusionScsOpenAlg} & \texttt{OPEN} \\
 \bottomrule
 \end{tabular}
@@ -2203,15 +2203,17 @@ right-hand side of the node of each SCV through
 \texttt{vector\_source\_ip}; the force is constant, so there is no lhs and
 no shape-function table.
 
-\subsection{Wall: weak velocity}
+\subsection{Wall and inflow: weak velocity}\label{sec:weakvelocity}
 
 MareX has no Dirichlet rows: every specified value is imposed weakly.
-\texttt{AssembleMomentumDiffusionScsPenaltyWallAlg} (face:element,
-\texttt{WALL}) is the vector form of the wall-temperature penalty
+\texttt{AssembleMomentumPenaltyVelocityScsAlg} (face:element,
+\texttt{WALL} and \texttt{INFLOW}) is the vector form of the wall-temperature penalty
 (Section~\ref{sec:heat}): at each face ip, for each component,
 \[
-F_i = -\tau_{ij}A_j + \lambda\,(u_i - u_i^{\mathrm{bc}})\,|\mathbf{A}|,
+F_i = \dot m\,u_i^{\mathrm{bc}} + pA_i - \tau_{ij}A_j
++ \lambda\,(u_i - u_i^{\mathrm{bc}})\,|\mathbf{A}|,
 \qquad
+\dot m = (\rho u_j^{\mathrm{mass}})A_j,\quad
 \lambda = 2\mu/L,\quad
 1/L = \sum_{\text{face nodes}}\frac{\partial N}{\partial x_j}A_j/|\mathbf{A}|,
 \]
@@ -2220,10 +2222,36 @@ parts implicit, the dilatation part explicit and scaled) and
 $u^{\mathrm{bc}}$ the nodal field \texttt{velocity\_bc} interpolated to the
 ip.  \texttt{velocity\_bc} is set per sideblock by
 \texttt{ConstantBoundaryData} from \texttt{wall\_user\_data: velocity}
-(three values; no slip when absent).  An inflow will use its own field,
-\texttt{velocity\_inflow\_bc}, so that a node on the edge between a wall and
-an inflow does not take the wrong value; the penalty is to be generalized
-with an advective contribution when advection is added.  Mare-Nalu imposes
+(three values; no slip when absent).
+
+The velocity $u^{\mathrm{bc}}$ is imposed; $u^{\mathrm{mass}}$ carries mass
+through the boundary, with $\rho u_j$ interpolated as a product:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Boundary & $u^{\mathrm{bc}}$ & $u^{\mathrm{mass}}$ \\
+\midrule
+wall & \texttt{velocity\_bc} & \texttt{velocity\_bc\_blowing} (zero) \\
+inflow & \texttt{velocity\_bc\_mass} & \texttt{velocity\_bc\_mass} \\
+\bottomrule
+\end{tabular}
+\end{center}
+At an inflow $\dot m < 0$ and
+$\dot m\,u^{\mathrm{bc}} = \dot m\,u + |\dot m|\,(u - u^{\mathrm{bc}})$, so
+the advection is itself a penalty.  Momentum without advection (Stokes) takes
+$u^{\mathrm{mass}} = 0$ at an inflow (\texttt{velocity\_bc\_zero}), so only
+the viscous stress and its penalty act there; continuity still imposes the
+specified mass flow.  At a wall it vanishes, a moving one
+included.  The fields are separate so that a node on the edge between a wall
+and an inflow keeps both values: an inflow that took the wall's zero there
+would lose mass in proportion to the mesh spacing.  Continuity imposes the
+same $\dot m$ at walls (zero) and inflows, right-hand side only
+(\texttt{AssembleContinuityScsInflowAlg}, face only), so the total mass flow
+is the specified one.  The pressure
+$p$ is the solution at the face, explicit; it closes the pressure flux of
+the interior advection, so momentum without advection takes a zero field
+(\texttt{pressure\_bc\_zero}).  Mare-Nalu imposes
 momentum walls strongly (Dirichlet rows); this is a deliberate departure.
 
 \subsection{Open boundary}
@@ -2467,9 +2495,17 @@ central $u_i$ at the ip; the Jacobian is $\dot m N_c$ ($\dot m$ held
 fixed) and the pressure is explicit.  The flux is conservative: summed over
 a control volume it telescopes, and the advection term vanishes where
 $\dot m$ satisfies continuity and $u$ does not change along the flow.
+The pressure is a surface flux of its own, not a volume term built from
+$G_j p$.  The interior assembles it with advection, and each boundary closes
+it with an explicit $p\,A_i$ in whichever algorithm holds its normal
+stress: with the weak velocity at walls and inflows, with advection at an
+open boundary, and with the normal viscous stress at a symmetry plane
+(later).  A momentum equation without the advection term has no interior
+pressure flux, so its boundaries add none.
 \begin{itemize}
-\item \emph{Walls} (\texttt{AssembleMomentumPressureScsWallAlg}, face
-only, right-hand side only): $p\,A_i$ closes the pressure surface integral.
+\item \emph{Walls and inflows}
+(\texttt{AssembleMomentumPenaltyVelocityScsAlg},
+Section~\ref{sec:weakvelocity}): $p$ from the solution at the face.
 \item \emph{Open} (\texttt{AssembleMomentumAdvectionScsOpenAlg}): the
 open mass flow of continuity, penalty included.  Leaving, the boundary
 velocity is advected (implicit); entering, the normal velocity is $\dot
@@ -2732,7 +2768,11 @@ pair, \texttt{temperature: steady\_3d\_thermal}); the heat keys give the
 type; absent or empty is adiabatic, Section~\ref{sec:bc});
 or \texttt{open\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{open\_user\_data}
-(\texttt{pressure} (0), \texttt{velocity} (three numbers)) \\
+(\texttt{pressure} (0), \texttt{velocity} (three numbers));
+or \texttt{inflow\_boundary\_condition}$\ast$ (a name only),
+\texttt{target\_name}$\ast$, \texttt{inflow\_user\_data}$\ast$
+(\texttt{velocity} (three numbers) or \texttt{user\_function\_name}
+(\texttt{velocity: poiseuille\_pipe}), exactly one) \\
 \texttt{solution\_norm} & \texttt{output\_frequency} (1),
 \texttt{file\_name} (\texttt{norms.dat}), \texttt{spacing} (12),
 \texttt{precision} (6; \texttt{percision} accepted),
@@ -2857,10 +2897,10 @@ reading, one per face:element pair.  They are resolved once, in
 boundary conditions throws.  Registering sideblocks rather than surfaces
 is what gives each solver algorithm a single face:element pair
 (Section~\ref{sec:solverdriver}).
-\item \emph{Open parts} are resolved the same way into
-\texttt{openSideBlocks\_}.  One owner map is shared by the kinds, so a
+\item \emph{Open and inflow parts} are resolved the same way into
+\texttt{openSideBlocks\_} and \texttt{inflowSideBlocks\_}.  One owner map is shared by the kinds, so a
 sideblock named by a wall and an open condition also throws.  Later kinds
-(inflow, symmetry) get lists of their own.
+(symmetry) get lists of their own.
 \end{itemize}
 An unknown part name throws, naming the realm.
 
@@ -3185,7 +3225,7 @@ set-up order or the linear system changes.
 
 \begin{enumerate}
 \item The parser takes the kind from the entry's first key
-(\texttt{wall\_boundary\_condition} or \texttt{open\_boundary\_condition})
+(\texttt{wall\_}, \texttt{open\_} or \texttt{inflow\_boundary\_condition})
 and the heat wall type from the keys of \texttt{wall\_user\_data}, as
 Mare-Nalu does; the value of the first key is only a name.
 \item The realm resolves each target into its sideblocks
@@ -3280,18 +3320,31 @@ system with nothing to do at an open boundary overrides nothing), and
 viscous flux there; the pressure comes with continuity
 (Section~\ref{sec:momentum}).
 
+\subsection{Inflows}
+
+\texttt{inflow\_boundary\_condition} is the third kind, on the same path:
+\texttt{InflowBoundaryConditionOptions}, \texttt{inflowSideBlocks\_},
+\texttt{register\_inflow\_bc\_fields}, \texttt{register\_inflow\_bc} and
+\texttt{AlgorithmType} \texttt{INFLOW}.  The velocity, a constant or a user
+function, is the nodal field \texttt{velocity\_bc\_mass}, which momentum and
+continuity share (Section~\ref{sec:weakvelocity}); the pressure gradient is
+closed with the pressure itself, as at a wall.
+
 \subsection{Weak conditions only}
 
-MareX has no Dirichlet rows: walls, and later inflows, are imposed by
-penalty, so every row is a control-volume balance and the residual stays
-the true residual.  When advection is added the penalty is to be
-generalized with an advective (inflow) contribution.
+MareX has no Dirichlet rows: walls and inflows are imposed by penalty, so
+every row is a control-volume balance and the residual stays the true
+residual.
 
 \subsection{Future conditions}
 
-A specified flux assembles only the right-hand side.  Inflow and symmetry
-conditions will be their own kinds, following the open path above; the
-inflow velocity gets its own field (\texttt{velocity\_inflow\_bc}).
+A specified flux assembles only the right-hand side.  Symmetry will be its
+own kind, following the open path above: no mass flow, the pressure from the
+solution at the face and the normal part of the viscous stress, with the
+tangential part removed and no penalty.  Blowing at a wall has no
+input yet: \texttt{velocity\_bc\_blowing} is always zero.  Momentum and
+continuity already read it at every wall, so only the input value is
+missing.
 
 \section{Initial Conditions and Material Properties}\label{sec:icprop}
 
@@ -3465,6 +3518,26 @@ gold to $8\times10^{-14}$ (Tet4) and $1.3\times10^{-12}$ (Tet10).  Each run's
 input, log, norm file and output take the test's name
 (\texttt{cvfemPoiseuillePipeSteadyStateTet4.i}, \texttt{.log},
 \texttt{.dat}, \texttt{.e}), as in the MMS tests.
+
+Two tests drive the pipe with a uniform inflow of 2.5 (the mean of the
+parabola) to an open boundary, on the snapped Tet4 mesh, on 1 and 2 ranks
+against one gold, relative $10^{-8}$:
+\begin{itemize}
+\item \texttt{cvfemDevelopingPipeStokes} (\texttt{MomentumEOM}, body force,
+$Re = \rho U D/\mu = 0.05$, Jacobi).  The profile is within 0.1 of the
+parabola (peak 5) one diameter from the inflow.  The norms cover the whole
+pipe: with no continuity equation the outlet does not depend on the inflow.
+\item \texttt{cvfemDevelopingPipe} (\texttt{LowMachEOM}, $Re = 50$, the
+solvers of the transient pipe below, target Courant number 2).  100 steps
+reach steady state (the norms are within $10^{-4}$ of their final values);
+the flow develops in about 3 of the 10 diameters.  The norms are the error
+of the developed profile at the outlet (\texttt{surface\_1}): $L_\infty$
+0.0658, $L_1$ 0.0353, $L_2$ 0.0354.  The 2-rank norms match the 1-rank ones
+to $1.5\times10^{-10}$: the partition-dependent solver error dies out with
+the residual, while after 20 steps it is $3\times10^{-7}$.  The outlet norm
+says little about the momentum terms at the inflow, since continuity fixes
+the mass flow; the Stokes test covers part of them.
+\end{itemize}
 
 \texttt{cvfemPoiseuillePipeTransientTet4} (template
 \texttt{tests/integrated/cvfemPoiseuillePipeTransient/cvfemPoiseuillePipeTransient.i},
@@ -3765,14 +3838,13 @@ segregated components.
 \item \textbf{GPU.}  Nothing has yet been compiled or run with CUDA or
 HIP (the Trilinos build is Kokkos Serial).  Needed: a CUDA/HIP build with
 STK debug checks; FE Tpetra device writes are unverified on a GPU.
-\item \textbf{Further boundary-condition kinds (inflow, symmetry).}
-Each kind gets its own options and parser, as the open kind has
-(\texttt{InflowBoundaryConditionOptions}), its own sideblock list in the
-realm (\texttt{inflowSideBlocks\_}, resolved in \texttt{setup\_parts}),
-its own loops in \texttt{setup\_bc\_fields()} and \texttt{setup\_bc()},
-and \texttt{register\_inflow\_bc\_fields} and
-\texttt{register\_inflow\_bc} in \texttt{EquationSystem}, with empty
-defaults (a system with nothing to do at an inflow overrides nothing).
+\item \textbf{Further boundary-condition kinds (symmetry).}
+Each kind gets its own options and parser, as the open and inflow kinds
+have, its own sideblock list in the realm (resolved in
+\texttt{setup\_parts}), its own loops in \texttt{setup\_bc\_fields()} and
+\texttt{setup\_bc()}, and its own register methods in
+\texttt{EquationSystem}, with empty defaults (a system with nothing to do
+there overrides nothing).
 The one-sideblock-one-condition check in \texttt{setup\_parts} covers
 every kind (one shared owner map).  Values come through
 \texttt{user\_function\_name} and boundary data
@@ -3820,8 +3892,8 @@ Mare-Nalu's (Section~\ref{sec:timers}).
 \texttt{MaterialProperty} and \texttt{InitialCondition} classes, with a
 type key in the input); no restart; \texttt{output\_level} is read but
 not used.
-\item \textbf{Boundary conditions.}  Specified flux, inflow and symmetry
-conditions (Section~\ref{sec:bc}).  A coverage check: every locally
+\item \textbf{Boundary conditions.}  Specified flux, symmetry and wall
+blowing (Section~\ref{sec:bc}).  A coverage check: every locally
 owned boundary face must belong to a boundary-condition sideblock; a
 face in none gives a wrong projected gradient at its nodes
 (Section~\ref{sec:heatgrad}).
@@ -3833,8 +3905,7 @@ in the time helpers, backward Euler on the first step, $\tau =
 projection (a linear solve), then the Tet10 start-up.  Next project:
 a mass-balance report.  Residual-based
 stabilization (NSO), no upwinding.  A separate pressure term, or an input
-check, so that momentum without advection still sees the pressure.  The
-advective penalty at walls and inflows, an inflow condition, enthalpy, and
+check, so that momentum without advection still sees the pressure.  Enthalpy, and
 transfers between realms (Section~\ref{sec:eqsys}).
 \item \textbf{Element matrices as views.}  The helpers index the flat
 element \texttt{lhs} and \texttt{rhs} by hand

@@ -81,6 +81,20 @@ EquationSystem::register_open_bc(
 }
 
 void
+EquationSystem::register_inflow_bc_fields(
+  stk::mesh::Part& /*part*/,
+  const InflowBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
+EquationSystem::register_inflow_bc(
+  stk::mesh::Part* /*part*/,
+  const InflowBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
 EquationSystem::register_solution(
   const std::string& dofName,
   stk::mesh::Field<double>& solution,

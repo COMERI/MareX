@@ -11,7 +11,8 @@
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/ConstantBoundaryData.h"
 #include "continuity/AssembleContinuityScsElemAlg.h"
-#include "continuity/AssembleContinuityScsOpenAlg.h"
+#include "continuity/AssembleContinuityScsInflowAlg.h"
+#include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "gradient/ComputeNodalGradPressureScsOpenAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
@@ -104,7 +105,7 @@ ContinuityEquationSystem::register_wall_bc_fields(
   stk::mesh::Part& /*part*/,
   const WallBoundaryConditionOptions& /*bc*/)
 {
-  // No wall fields: no mass crosses a wall.
+  // No fields of its own: momentum declares velocity_bc_blowing.
 }
 
 void
@@ -150,6 +151,11 @@ ContinuityEquationSystem::register_wall_bc(
   stk::mesh::Part* part,
   const WallBoundaryConditionOptions& /*bc*/)
 {
+  // Mass flow through the wall (blowing), set by momentum's boundary data.
+  driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
+    WALL, part, realm_.coordinates(), realm_field(realm_, "density"),
+    realm_field(realm_, "velocity_bc_blowing"), realm_.time_state());
+
   // Gradient closure with the pressure itself.
   gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
     WALL, part, realm_.coordinates(), realm_.dual_nodal_volume(),
@@ -180,6 +186,22 @@ ContinuityEquationSystem::register_open_bc(
   gradDriver_->add_algorithm<ComputeNodalGradPressureScsOpenAlg>(
     OPEN, part, realm_.coordinates(), realm_.dual_nodal_volume(), density,
     velocity, *pressureBc_, *totalPressureFactor_, *dpdx_);
+}
+
+void
+ContinuityEquationSystem::register_inflow_bc(
+  stk::mesh::Part* part,
+  const InflowBoundaryConditionOptions& /*bc*/)
+{
+  // Mass flow of the specified velocity, set by momentum's boundary data.
+  driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
+    INFLOW, part, realm_.coordinates(), realm_field(realm_, "density"),
+    realm_field(realm_, "velocity_bc_mass"), realm_.time_state());
+
+  // Gradient closure with the pressure itself.
+  gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+    INFLOW, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+    *pressure_, *dpdx_);
 }
 
 void

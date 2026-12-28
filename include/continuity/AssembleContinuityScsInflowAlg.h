@@ -5,8 +5,8 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#ifndef ASSEMBLE_MOMENTUM_PRESSURE_SCS_WALL_ALG_H
-#define ASSEMBLE_MOMENTUM_PRESSURE_SCS_WALL_ALG_H
+#ifndef ASSEMBLE_CONTINUITY_SCS_INFLOW_ALG_H
+#define ASSEMBLE_CONTINUITY_SCS_INFLOW_ALG_H
 
 #include "algorithm/SolverAlgorithm.h"
 #include "algorithm/TopologyDispatch.h"
@@ -19,25 +19,29 @@
 namespace mare{
 
 class LinearSystem;
+struct TimeState;
 
-// Pressure flux of momentum through a wall, p_bip A_i, from the boundary face
-// alone, into the 3x3 block system: subtracted from the right-hand side of
-// the face node that owns each integration point, p interpolated from the
-// face nodes. It closes the pressure surface integral of the advection
-// flux; the pressure is explicit (no matrix entries).
-class AssembleMomentumPressureScsWallAlg
-  : public TopologyDispatch<AssembleMomentumPressureScsWallAlg, SolverAlgorithm>
+// Mass flow of continuity through an inflow, or a wall (blowing), from the
+// boundary face alone: mdot / tau, mdot = (rho u_j,spec)_bip A_j with rho u_j
+// interpolated from the face nodes, is subtracted from the right-hand side of
+// the face node that owns each integration point; tau, the time step, is
+// divided out as in the interior. The flow is specified, so there are no
+// matrix entries.
+class AssembleContinuityScsInflowAlg
+  : public TopologyDispatch<AssembleContinuityScsInflowAlg, SolverAlgorithm>
 {
 public:
 
-  AssembleMomentumPressureScsWallAlg(
+  AssembleContinuityScsInflowAlg(
     stk::mesh::BulkData& bulk,
     stk::mesh::Part* part,
     LinearSystem& linsys,
     stk::mesh::Field<double>& coordinates,
-    stk::mesh::Field<double>& pressure);
+    stk::mesh::Field<double>& density,
+    stk::mesh::Field<double>& velocityBc,
+    const TimeState& timeState);
 
-  ~AssembleMomentumPressureScsWallAlg() = default;
+  ~AssembleContinuityScsInflowAlg() = default;
 
   void initialize_connectivity() override;
 
@@ -52,7 +56,11 @@ private:
 
   stk::mesh::Field<double>& coordinates_;
 
-  stk::mesh::Field<double>& pressure_;
+  stk::mesh::Field<double>& density_;
+
+  stk::mesh::Field<double>& velocityBc_;
+
+  const TimeState& timeState_;
 };
 
 } // namespace mare

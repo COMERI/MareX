@@ -13,7 +13,7 @@
 #include "boundary_data/UserFunctionBoundaryData.h"
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
-#include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
+#include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "fused/AssembleHeatCondTimeDiffElemAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"

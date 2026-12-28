@@ -79,6 +79,14 @@ struct OpenBoundaryConditionOptions
   std::vector<double> velocity;  // specified entrainment velocity
 };
 
+struct InflowBoundaryConditionOptions
+{
+  std::string name;
+  std::vector<std::string> targetNames;
+  std::vector<double> velocity;  // specified velocity; empty: the user function
+  std::map<std::string, std::string> userFunctions;  // dof to user function name
+};
+
 struct OutputOptions
 {
   std::string fileName;
@@ -118,6 +126,7 @@ struct RealmOptions
   double divUStressScaling = 0.0;  // scales the explicit div(u) viscous stress
   std::vector<WallBoundaryConditionOptions> wallBoundaryConditions;
   std::vector<OpenBoundaryConditionOptions> openBoundaryConditions;
+  std::vector<InflowBoundaryConditionOptions> inflowBoundaryConditions;
   OutputOptions output;
   SolutionNormOptions solutionNorm;
   TimeStepControlOptions timeStepControl;

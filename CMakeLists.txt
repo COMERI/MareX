@@ -92,17 +92,17 @@ set(APP_SOURCES
     src/gradient/ComputeNodalGradPressureScsOpenAlg.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsElemAlg.cpp
-    src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
-    src/diffusion/AssembleMomentumDiffusionScsPenaltyWallAlg.cpp
+    src/penalty/AssembleDiffusionScsPenaltyWallAlg.cpp
+    src/penalty/AssembleMomentumPenaltyVelocityScsAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsOpenAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
     src/time/AssembleMomentumTimeScvElemAlg.cpp
     src/continuity/AssembleContinuityScsElemAlg.cpp
-    src/continuity/AssembleContinuityScsOpenAlg.cpp
+    src/penalty/AssembleContinuityScsOpenAlg.cpp
+    src/continuity/AssembleContinuityScsInflowAlg.cpp
     src/advection/AssembleMomentumAdvectionScsElemAlg.cpp
     src/advection/AssembleMomentumAdvectionScsOpenAlg.cpp
-    src/advection/AssembleMomentumPressureScsWallAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
     src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
@@ -244,7 +244,7 @@ add_cvfem_unit_test(cvfem_heat_conduction_solve_unit_test
     src/linear_system/LinearSystem.cpp
     src/algorithm/SolverAlgDriver.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
-    src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
+    src/penalty/AssembleDiffusionScsPenaltyWallAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
 )
@@ -366,3 +366,11 @@ add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePip
 # Poiseuille profile on one mesh: regression only, no order check
 add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 1 1.0e-8 0 3d_tet4_pipe_snapped)
 add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 2 1.0e-8 0 3d_tet4_pipe_snapped)
+# steady Stokes developing pipe, uniform inflow to an open boundary: regression
+# only
+add_mare_convergence_test(cvfemDevelopingPipeStokes cvfemDevelopingPipeStokes 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemDevelopingPipeStokes cvfemDevelopingPipeStokes 2 1.0e-8 0 3d_tet4_pipe_snapped)
+# low-Mach developing pipe, uniform inflow to an open boundary, to steady
+# state (100 steps): error of the developed profile at the outlet
+add_mare_convergence_test(cvfemDevelopingPipe cvfemDevelopingPipe 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemDevelopingPipe cvfemDevelopingPipe 2 1.0e-8 0 3d_tet4_pipe_snapped)

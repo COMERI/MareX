@@ -42,6 +42,10 @@ public:
     stk::mesh::Part& part,
     const OpenBoundaryConditionOptions& bc) override;
 
+  void register_inflow_bc_fields(
+    stk::mesh::Part& part,
+    const InflowBoundaryConditionOptions& bc) override;
+
   void initialize_linear_system() override;
 
   void register_interior_algorithm(stk::mesh::Part* part) override;
@@ -53,6 +57,10 @@ public:
   void register_open_bc(
     stk::mesh::Part* part,
     const OpenBoundaryConditionOptions& bc) override;
+
+  void register_inflow_bc(
+    stk::mesh::Part* part,
+    const InflowBoundaryConditionOptions& bc) override;
 
   void populate_boundary_data(const double time) override;
 

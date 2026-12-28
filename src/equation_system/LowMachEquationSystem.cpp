@@ -79,6 +79,15 @@ LowMachEquationSystem::register_open_bc_fields(
 }
 
 void
+LowMachEquationSystem::register_inflow_bc_fields(
+  stk::mesh::Part& part,
+  const InflowBoundaryConditionOptions& bc)
+{
+  momentum_->register_inflow_bc_fields(part, bc);
+  continuity_->register_inflow_bc_fields(part, bc);
+}
+
+void
 LowMachEquationSystem::initialize_linear_system()
 {
   momentum_->initialize_linear_system();
@@ -118,6 +127,15 @@ LowMachEquationSystem::register_open_bc(
 {
   momentum_->register_open_bc(part, bc);
   continuity_->register_open_bc(part, bc);
+}
+
+void
+LowMachEquationSystem::register_inflow_bc(
+  stk::mesh::Part* part,
+  const InflowBoundaryConditionOptions& bc)
+{
+  momentum_->register_inflow_bc(part, bc);
+  continuity_->register_inflow_bc(part, bc);
 }
 
 void
