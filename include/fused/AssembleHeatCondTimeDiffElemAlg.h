@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Assembles the heat conduction time term rho cp dT/dt (backward Euler, SCV)
@@ -39,7 +41,7 @@ public:
     stk::mesh::Field<double>& specificHeat,
     stk::mesh::Field<double>& conductivity,
     stk::mesh::Field<double>& temperature,
-    const double dt,
+    const TimeState& timeState,
     const bool lumpedMass);
 
   ~AssembleHeatCondTimeDiffElemAlg() = default;
@@ -67,7 +69,7 @@ private:
 
   stk::mesh::Field<double>& temperatureN_;
 
-  const double dt_;
+  const TimeState& timeState_;
 
   const bool lumpedMass_;
 };

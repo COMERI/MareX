@@ -1,0 +1,35 @@
+\begin{tikzpicture}[scale=1.2,x=2cm,y=2cm]
+% Tri3 (left) and Tri6 (right) open faces seen from outside; one ip highlighted.
+\fill[vcv] (0,0) -- (1,0) -- (1,0.57735) -- (0.5,0.86603) -- cycle;
+\draw[dual] (1,0) -- (1,0.57735) (0.5,0.86603) -- (1,0.57735) (1.5,0.86603) -- (1,0.57735);
+\draw[thick] (0,0) -- (2,0) -- (1,1.73205) -- cycle;
+\node[nd] at (0,0) {}; \node[lab,below left=3pt] at (0,0) {0};
+\node[nd] at (2,0) {}; \node[lab,below right=3pt] at (2,0) {1};
+\node[nd] at (1,1.73205) {}; \node[lab,above=3pt] at (1,1.73205) {2};
+\node[ipH] at (0.58333,0.33679) {}; \node[ip] at (1.41667,0.33679) {}; \node[ip] at (1,1.05848) {};
+\node[acc,font=\small] at (0.72,0.14) {100\%};
+\node[font=\small\bfseries] at (1,2.15) {Linear: Tri3 face (Tet4)};
+\begin{scope}[xshift=6.6cm]
+\fill[vcv] (0,0) -- (0.42265,0) -- (0.35486,0.20488) -- (0.21132,0.36603) -- cycle;
+\fill[vcv] (2,0) -- (1.57735,0) -- (1.64514,0.20488) -- (1.78868,0.36603) -- cycle;
+\fill[vcv] (1,1.73205) -- (0.78868,1.36603) -- (1,1.32229) -- (1.21132,1.36603) -- cycle;
+\fill[mcv] (0.42265,0) -- (1.57735,0) -- (1.64514,0.20488) -- (1,0.57735) -- (0.35486,0.20488) -- cycle;
+\fill[mcv] (1.78868,0.36603) -- (1.21132,1.36603) -- (1,1.32229) -- (1,0.57735) -- (1.64514,0.20488) -- cycle;
+\fill[mcv] (0.21132,0.36603) -- (0.78868,1.36603) -- (1,1.32229) -- (1,0.57735) -- (0.35486,0.20488) -- cycle;
+\draw[dual] (0.42265,0) -- (0.35486,0.20488) -- (0.21132,0.36603) (1.57735,0) -- (1.64514,0.20488) -- (1.78868,0.36603) (0.78868,1.36603) -- (1,1.32229) -- (1.21132,1.36603) (0.35486,0.20488) -- (1,0.57735) -- (1.64514,0.20488) (1,1.32229) -- (1,0.57735);
+\draw[thick] (0,0) -- (2,0) -- (1,1.73205) -- cycle;
+\node[nd] at (0,0) {}; \node[lab,below left=3pt] at (0,0) {0}; \node[ip] at (0,0) {};
+\node[nd] at (2,0) {}; \node[lab,below right=3pt] at (2,0) {1}; \node[ip] at (2,0) {};
+\node[nd] at (1,1.73205) {}; \node[lab,above=3pt] at (1,1.73205) {2}; \node[ip] at (1,1.73205) {};
+\node[nd] at (1,0) {}; \node[lab,below=3pt] at (1,0) {3}; \node[ipH] at (1,0) {};
+\node[nd] at (1.5,0.86603) {}; \node[lab,above right=3pt] at (1.5,0.86603) {4}; \node[ip] at (1.5,0.86603) {};
+\node[nd] at (0.5,0.86603) {}; \node[lab,above left=3pt] at (0.5,0.86603) {5}; \node[ip] at (0.5,0.86603) {};
+\node[acc,font=\small] at (1,0.27) {57.5\%};
+\node[acc,font=\small] at (1.26,0.74) {17.4\%};
+\node[acc,font=\small] at (0.74,0.74) {17.4\%};
+\node[acc,font=\small,left] (a) at (-0.12,0.42) {3.7\%}; \draw[acc,thin] (a.east) -- (0.24,0.14);
+\node[acc,font=\small,right] (b) at (2.12,0.42) {3.7\%}; \draw[acc,thin] (b.west) -- (1.76,0.14);
+\node[acc,font=\small,right] (c) at (1.42,1.62) {0.3\%}; \draw[acc,thin] (c.west) -- (1.04,1.45);
+\node[font=\small\bfseries] at (1,2.15) {Quadratic: Tri6 face (Tet10)};
+\end{scope}
+\end{tikzpicture}

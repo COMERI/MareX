@@ -14,6 +14,7 @@
 #include <stk_mesh/base/Part.hpp>
 
 #include <iosfwd>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,9 +33,11 @@
 //     register_wall_bc(part, bc)            each wall sideblock
 //     populate_boundary_data(time)          every boundary data, start time
 //     initialize_connectivity()
+//     initial_work()                        before the initial output
 //   each time step:
 //     pre_timestep_work(time)               at the new time
 //     solve_and_update()
+//     compute_adaptive_time_step()          before the next step, if adaptive
 //     provide_norm()                        for the log and regression tests
 
 namespace mare{
@@ -85,6 +88,10 @@ public:
   // coordinates for MueLu).
   virtual void initialize_connectivity();
 
+  // Quantities of the initial state, before the initial output; nothing by
+  // default.
+  virtual void initial_work() {}
+
   // What the linear solver does with its preconditioner from solve to solve,
   // and when that is valid, to the log.
   void report_preconditioner_update(std::ostream& log) const;
@@ -103,6 +110,12 @@ public:
   // unless converged (k > 0), solve for the increment and update. Returns
   // false when converged.
   bool assemble_and_solve(const int k);
+
+  // The next time step the system asks for; no limit by default.
+  virtual double compute_adaptive_time_step() const
+  {
+    return std::numeric_limits<double>::max();
+  }
 
   // The residual norm at the first nonlinear iteration of the last step.
   virtual double provide_norm() const { return firstResidualNorm_; }

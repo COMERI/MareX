@@ -13,6 +13,7 @@
 #include "linear_system/LinearSolver.h"
 #include "linear_system/LinearSystem.h"
 #include "algorithm/SolverAlgDriver.h"
+#include "simulation/TimeState.h"
 #include "element/Tri3SCSElement.h"
 
 #include <Kokkos_Core.hpp>
@@ -30,6 +31,7 @@
 #include <stk_mesh/base/FieldState.hpp>
 #include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/FieldParallel.hpp>
+#include <stk_mesh/base/MeshBuilder.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Selector.hpp>
 
@@ -41,6 +43,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -112,10 +115,16 @@ main(int argc, char** argv)
 
     // Time stepping.
     const double dt = 1.0;
+    const mare::TimeState timeState{dt};
     const int numSteps = 200;
     const int outputFrequency = 5;
 
     stk::io::StkMeshIoBroker io(comm);
+
+    // No aura: MareX does not use ghosted elements.
+    auto meshBuilder = std::make_shared<stk::mesh::MeshBuilder>(comm);
+    meshBuilder->set_aura_option(stk::mesh::BulkData::NO_AUTO_AURA);
+    io.set_mesh_builder(meshBuilder);
 
     // Decompose the serial mesh when run on more than one rank.
     io.property_add(Ioss::Property("DECOMPOSITION_METHOD", "RCB"));
@@ -354,7 +363,7 @@ main(int argc, char** argv)
         density,
         specificHeat,
         temperature,
-        dt,
+        timeState,
         false);
 
       // add the sideblocks of all of the wall parts

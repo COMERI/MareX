@@ -23,6 +23,8 @@
 
 #include <stk_mesh/base/FieldBLAS.hpp>
 
+#include <algorithm>
+#include <limits>
 #include <map>
 #include <stdexcept>
 
@@ -31,10 +33,12 @@ namespace mare{
 Realm::Realm(
   stk::ParallelMachine comm,
   const RealmOptions& options,
-  const SimulationOptions& simulation)
+  const SimulationOptions& simulation,
+  const TimeState& timeState)
   : comm_(comm),
     options_(options),
-    simulation_(simulation)
+    simulation_(simulation),
+    timeState_(timeState)
 {
   for (const EquationSystemOptions& system : options_.systems) {
     if (system.type == "HeatConduction") {
@@ -124,6 +128,7 @@ Realm::initialize(const double startTime)
   setup_bc();
   populate_boundary_data(startTime);
   initialize_connectivity();
+  initial_work();
   initialize_post_processing();
   create_output_mesh(startTime);
 
@@ -321,6 +326,14 @@ Realm::initialize_connectivity()
 }
 
 void
+Realm::initial_work()
+{
+  for (auto& system : systems_) {
+    system->initial_work();
+  }
+}
+
+void
 Realm::initialize_post_processing()
 {
   if (solutionNorm_) {
@@ -356,6 +369,16 @@ Realm::advance()
       system->add_time_solve_and_update(timer.seconds());
     }
   }
+}
+
+double
+Realm::compute_adaptive_time_step() const
+{
+  double timeStep = std::numeric_limits<double>::max();
+  for (const auto& system : systems_) {
+    timeStep = std::min(timeStep, system->compute_adaptive_time_step());
+  }
+  return timeStep;
 }
 
 double

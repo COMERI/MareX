@@ -482,14 +482,36 @@ SolutionNormOptions parse_solution_norm(const YAML::Node& node)
   return options;
 }
 
+TimeStepControlOptions parse_time_step_control(const YAML::Node& node)
+{
+  const std::string where = "time_step_control";
+  check_keys(node, where, {"target_courant", "time_step_change_factor"});
+
+  TimeStepControlOptions options;
+  options.targetCourant = required<double>(node, "target_courant", where);
+  options.changeFactor =
+    required<double>(node, "time_step_change_factor", where);
+  if (!(options.targetCourant > 0.0)) {
+    input_error(node["target_courant"], where,
+                "target_courant must be positive");
+  }
+  if (!(options.changeFactor > 1.0)) {
+    input_error(node["time_step_change_factor"], where,
+                "time_step_change_factor must be greater than 1");
+  }
+  return options;
+}
+
 RealmOptions parse_realm(const YAML::Node& node)
 {
   const std::string where = "realms";
   check_keys(node, where,
-             {"name", "mesh", "use_edges", "equation_systems",
+             {"name", "mesh", "use_edges", "automatic_aura", "equation_systems",
               "initial_conditions", "material_properties", "solution_options",
-              "boundary_conditions", "output", "solution_norm"});
+              "boundary_conditions", "output", "solution_norm",
+              "time_step_control"});
   require_value(node, "use_edges", false, where);
+  require_value(node, "automatic_aura", false, where);
 
   RealmOptions realm;
   realm.name = required<std::string>(node, "name", where);
@@ -524,6 +546,16 @@ RealmOptions parse_realm(const YAML::Node& node)
   if (node["solution_norm"]) {
     realm.solutionNorm = parse_solution_norm(node["solution_norm"]);
   }
+  if (node["time_step_control"]) {
+    realm.timeStepControl = parse_time_step_control(node["time_step_control"]);
+    const bool hasCourant =
+      std::any_of(realm.systems.begin(), realm.systems.end(),
+                  [](const EquationSystemOptions& s) { return s.type == "LowMachEOM"; });
+    if (!hasCourant) {
+      input_error(node["time_step_control"], where,
+                  "time_step_control requires a LowMachEOM system");
+    }
+  }
   return realm;
 }
 
@@ -541,7 +573,6 @@ TimeIntegratorOptions parse_time_integrators(const YAML::Node& node)
              {"name", "start_time", "termination_step_count", "time_step",
               "time_stepping_type", "time_step_count", "second_order_accuracy",
               "realms"});
-  require_value<std::string>(body, "time_stepping_type", "fixed", type);
   require_value(body, "second_order_accuracy", false, type);
 
   TimeIntegratorOptions options;
@@ -551,6 +582,13 @@ TimeIntegratorOptions parse_time_integrators(const YAML::Node& node)
     optional(body, "time_step_count", options.startStepCount, type);
   options.numSteps = required<int>(body, "termination_step_count", type);
   options.timeStep = required<double>(body, "time_step", type);
+  const std::string stepping =
+    optional<std::string>(body, "time_stepping_type", "fixed", type);
+  if (stepping != "fixed" && stepping != "adaptive") {
+    input_error(body["time_stepping_type"], type,
+                "time_stepping_type must be fixed or adaptive");
+  }
+  options.adaptive = stepping == "adaptive";
   options.realmNames = required<std::vector<std::string>>(body, "realms", type);
   return options;
 }
@@ -607,6 +645,19 @@ SimulationOptions parse_root(const YAML::Node& root)
         "input error: the time integrator names realm '" + realmName
         + "', which is not defined");
     }
+  }
+
+  // An adaptive step needs a target from a realm; a fixed step uses none.
+  const bool hasControl =
+    std::any_of(options.realms.begin(), options.realms.end(),
+                [](const RealmOptions& r) { return r.timeStepControl.targetCourant > 0.0; });
+  if (options.timeIntegrator.adaptive != hasControl) {
+    throw std::runtime_error(
+      options.timeIntegrator.adaptive
+        ? "input error: time_stepping_type: adaptive requires a realm with"
+          " time_step_control"
+        : "input error: time_step_control requires time_stepping_type:"
+          " adaptive");
   }
 
   return options;
@@ -752,10 +803,16 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       }
       os << "\n";
     }
+    if (r.timeStepControl.targetCourant > 0.0) {
+      os << "    time step control: target Courant "
+         << r.timeStepControl.targetCourant << ", change factor "
+         << r.timeStepControl.changeFactor << "\n";
+    }
   }
 
   const TimeIntegratorOptions& t = options.timeIntegrator;
-  os << "  time integrator " << t.name << ": " << t.numSteps << " steps of "
+  os << "  time integrator " << t.name << ": " << t.numSteps
+     << (t.adaptive ? " adaptive steps, the first of " : " steps of ")
      << t.timeStep << " from t = " << t.startTime << ", realms ";
   print_names(os, t.realmNames);
   os << "\n";

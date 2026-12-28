@@ -16,7 +16,7 @@ linear_solvers:
 realms:
 
   - name: fluidRealm
-    mesh: mesh/3d_tet4_pipe.exo
+    mesh: mesh/3d_tet4_pipe_snapped.exo
     use_edges: no
 
     equation_systems:

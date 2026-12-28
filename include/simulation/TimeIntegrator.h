@@ -9,11 +9,13 @@
 #define TIME_INTEGRATOR_H
 
 #include "input/InputOptions.h"
+#include "simulation/TimeState.h"
 
 #include <vector>
 
-// Fixed-step time loop over its realms: advance every realm, write output,
-// then set the old states for the next step.
+// Time loop over its realms: advance every realm, write output, then set the
+// old states for the next step. The step is fixed, or adaptive: the input step
+// first, then the smallest step any realm asks for.
 
 namespace mare{
 
@@ -23,17 +25,22 @@ class TimeIntegrator
 {
 public:
 
-  TimeIntegrator(
-    const TimeIntegratorOptions& options,
-    std::vector<Realm*> realms);
+  explicit TimeIntegrator(const TimeIntegratorOptions& options);
+
+  // Realms are advanced in the order they are added.
+  void add_realm(Realm* realm) { realms_.push_back(realm); }
 
   void run();
 
   double start_time() const { return options_.startTime; }
 
+  const TimeState& time_state() const { return timeState_; }
+
 private:
 
   const TimeIntegratorOptions options_;
+
+  TimeState timeState_;
 
   std::vector<Realm*> realms_;
 };

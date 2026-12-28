@@ -9,6 +9,7 @@
 #include "physics_helper/OpenPressureBip.h"
 
 #include "linear_system/LinearSystem.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -190,7 +191,7 @@ void assemble_open_continuity(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // rho, u, G p, p and p_bc at the ip; dp/dx from the element.
+        // rho, u, rho u, G p, p and p_bc at the ip; dp/dx from the element.
         double rhoBip = 0.0;
         double pBip = 0.0;
         double pBcBip = 0.0;
@@ -206,11 +207,9 @@ void assemble_open_continuity(
           totalPressureFactorBip += r * faceTotalPressureFactor[faceNode];
           for (int j = 0; j < nDim; ++j) {
             uBip[j] += r * faceVelocity[faceNode * nDim + j];
-            massFlux[j] += r * tau * faceGjp[faceNode * nDim + j];
+            massFlux[j] += r * (faceDensity[faceNode] * faceVelocity[faceNode * nDim + j]
+              + tau * faceGjp[faceNode * nDim + j]);
           }
-        }
-        for (int j = 0; j < nDim; ++j) {
-          massFlux[j] += rhoBip * uBip[j];
         }
         for (int node = 0; node < nodesPerElement; ++node) {
           for (int j = 0; j < nDim; ++j) {
@@ -298,7 +297,7 @@ AssembleContinuityScsOpenAlg(
   stk::mesh::Field<double>& pressureBc,
   stk::mesh::Field<double>& totalPressureFactor,
   stk::mesh::Field<double>& dpdx,
-  const double tau,
+  const TimeState& timeState,
   const double penaltyFactor)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
@@ -308,7 +307,7 @@ AssembleContinuityScsOpenAlg(
     pressureBc_(pressureBc),
     totalPressureFactor_(totalPressureFactor),
     dpdx_(dpdx),
-    tau_(tau),
+    timeState_(timeState),
     penaltyFactor_(penaltyFactor)
 {
   // nothing to do
@@ -377,7 +376,7 @@ AssembleContinuityScsOpenAlg::execute_face_element(
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
-  const double tau = tau_;
+  const double tau = timeState_.timeStep;
   const double penaltyFactor = penaltyFactor_;
 
   // Get the face bucket IDs of the selected faces.

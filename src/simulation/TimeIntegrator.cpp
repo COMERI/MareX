@@ -10,18 +10,17 @@
 #include "env/MareXEnv.h"
 #include "simulation/Realm.h"
 
+#include <algorithm>
 #include <iomanip>
-#include <utility>
+#include <limits>
 
 namespace mare{
 
 TimeIntegrator::TimeIntegrator(
-  const TimeIntegratorOptions& options,
-  std::vector<Realm*> realms)
-  : options_(options),
-    realms_(std::move(realms))
+  const TimeIntegratorOptions& options)
+  : options_(options)
 {
-  // nothing to do
+  timeState_.timeStep = options_.timeStep;
 }
 
 void
@@ -35,10 +34,20 @@ TimeIntegrator::run()
 
   for (int step = firstStep; step <= lastStep; ++step) {
 
-    time += options_.timeStep;
+    // The Courant numbers of the last step set the next one.
+    if (options_.adaptive && step > firstStep) {
+      double timeStep = std::numeric_limits<double>::max();
+      for (const Realm* realm : realms_) {
+        timeStep = std::min(timeStep, realm->compute_adaptive_time_step());
+      }
+      timeState_.timeStep = timeStep;
+    }
+
+    time += timeState_.timeStep;
 
     log << "step " << step << ", time " << std::scientific
-        << std::setprecision(6) << time << std::endl;
+        << std::setprecision(6) << time << ", time step "
+        << timeState_.timeStep << std::endl;
 
     for (Realm* realm : realms_) {
       realm->pre_timestep_work(time);

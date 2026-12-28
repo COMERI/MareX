@@ -20,6 +20,7 @@
 
 namespace mare{
 
+class ComputeCourantReynoldsScsElemAlg;
 class ContinuityEquationSystem;
 class MomentumEquationSystem;
 
@@ -57,9 +58,15 @@ public:
 
   void initialize_connectivity() override;
 
+  void initial_work() override;
+
   void pre_timestep_work(const double time) override;
 
   void solve_and_update() override;
+
+  // The last step scaled toward the realm's target Courant number, by at most
+  // its change factor.
+  double compute_adaptive_time_step() const override;
 
   double provide_norm() const override;
 
@@ -71,9 +78,19 @@ private:
   // flow continuity last satisfied.
   void copy_lagged();
 
+  // Element Courant and cell Reynolds numbers of the current velocity; their
+  // global min and max to the log.
+  void compute_courant_reynolds();
+
   std::unique_ptr<MomentumEquationSystem> momentum_;
 
   std::unique_ptr<ContinuityEquationSystem> continuity_;
+
+  std::unique_ptr<ComputeCourantReynoldsScsElemAlg> courantReynolds_;
+
+  stk::mesh::Field<double>* elementCourant_ = nullptr;
+
+  stk::mesh::Field<double>* elementReynolds_ = nullptr;
 
   bool isInit_ = true;
 };

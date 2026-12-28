@@ -12,6 +12,7 @@
 #include "physics_helper/MomentumAdvectionIp.h"
 #include "physics_helper/MomentumDiffusionIp.h"
 #include "physics_helper/MomentumTimeIp.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -246,7 +247,7 @@ AssembleMomentumTimeAdvDiffElemAlg(
   stk::mesh::Field<double>& velocityLagged,
   stk::mesh::Field<double>& pressure,
   stk::mesh::Field<double>& dpdxLagged,
-  const double dt,
+  const TimeState& timeState,
   const double divUScaling,
   const bool lumpedMass)
   : TopologyDispatch(bulk, part, linsys),
@@ -258,7 +259,7 @@ AssembleMomentumTimeAdvDiffElemAlg(
     velocityLagged_(velocityLagged),
     pressure_(pressure),
     dpdxLagged_(dpdxLagged),
-    dt_(dt),
+    timeState_(timeState),
     divUScaling_(divUScaling),
     lumpedMass_(lumpedMass)
 {
@@ -332,7 +333,7 @@ AssembleMomentumTimeAdvDiffElemAlg::execute_element(
       DeviceSpace>();
 
   // Local copy for the device lambda (no capture of this).
-  const double dt = dt_;
+  const double dt = timeState_.timeStep;
   const double divUScaling = divUScaling_;
   const bool lumpedMass = lumpedMass_;
 

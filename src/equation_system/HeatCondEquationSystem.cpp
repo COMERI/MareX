@@ -153,12 +153,12 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
     else if (term == "time" || term == "lumped_time") {
       driver_->add_algorithm<AssembleHeatCondTimeScvElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *specificHeat_,
-        *temperature_, realm_.time_step(), term == "lumped_time");
+        *temperature_, realm_.time_state(), term == "lumped_time");
     }
     else if (term == "lumped_time_diffusion") {
       driver_->add_algorithm<AssembleHeatCondTimeDiffElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *specificHeat_,
-        *conductivity_, *temperature_, realm_.time_step(), true);
+        *conductivity_, *temperature_, realm_.time_state(), true);
     }
     else if (term == "steady_3d_thermal") {
       driver_->add_algorithm<AssembleSteadyThermal3dSrcScvElemAlg>(

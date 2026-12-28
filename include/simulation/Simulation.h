@@ -39,9 +39,10 @@ private:
 
   const SimulationOptions options_;
 
-  std::vector<std::unique_ptr<Realm>> realms_;
-
+  // Owns the time state the realms refer to, so it is declared before them.
   std::unique_ptr<TimeIntegrator> timeIntegrator_;
+
+  std::vector<std::unique_ptr<Realm>> realms_;
 };
 
 } // namespace mare

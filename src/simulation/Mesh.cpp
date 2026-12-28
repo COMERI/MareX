@@ -9,6 +9,9 @@
 
 #include <Ioss_Property.h>
 
+#include <stk_mesh/base/MeshBuilder.hpp>
+
+#include <memory>
 #include <stdexcept>
 
 namespace mare{
@@ -18,6 +21,11 @@ Mesh::Mesh(
   const std::string& fileName)
   : io_(comm)
 {
+  // No aura: MareX does not use ghosted elements.
+  auto meshBuilder = std::make_shared<stk::mesh::MeshBuilder>(comm);
+  meshBuilder->set_aura_option(stk::mesh::BulkData::NO_AUTO_AURA);
+  io_.set_mesh_builder(meshBuilder);
+
   // Decompose the serial mesh when run on more than one rank.
   io_.property_add(Ioss::Property("DECOMPOSITION_METHOD", "RCB"));
 
@@ -52,8 +60,11 @@ Mesh::create_output(
     stk::mesh::Field<double>* field =
       meta().get_field<double>(stk::topology::NODE_RANK, name);
     if (field == nullptr) {
+      field = meta().get_field<double>(stk::topology::ELEM_RANK, name);
+    }
+    if (field == nullptr) {
       throw std::runtime_error(
-        "Mesh: output variable " + name + " is not a nodal field");
+        "Mesh: output variable " + name + " is not a nodal or element field");
     }
     outputFields_.push_back(field);
   }

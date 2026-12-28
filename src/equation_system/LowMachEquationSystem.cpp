@@ -7,14 +7,19 @@
 
 #include "equation_system/LowMachEquationSystem.h"
 
+#include "env/MareXEnv.h"
 #include "equation_system/ContinuityEquationSystem.h"
 #include "equation_system/MomentumEquationSystem.h"
+#include "post_processing/ComputeCourantReynoldsScsElemAlg.h"
 #include "simulation/Realm.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
 #include <stk_mesh/base/FieldBLAS.hpp>
 
+#include <algorithm>
+#include <iomanip>
 #include <ostream>
 
 namespace mare{
@@ -42,6 +47,17 @@ LowMachEquationSystem::register_nodal_fields(const stk::mesh::PartVector& parts)
 {
   momentum_->register_nodal_fields(parts);
   continuity_->register_nodal_fields(parts);
+
+  // One value per element.
+  stk::mesh::MetaData& meta = realm_.meta();
+  elementCourant_ =
+    &meta.declare_field<double>(stk::topology::ELEM_RANK, "element_courant");
+  elementReynolds_ =
+    &meta.declare_field<double>(stk::topology::ELEM_RANK, "element_reynolds");
+  for (stk::mesh::Part* part : parts) {
+    stk::mesh::put_field_on_mesh(*elementCourant_, *part, nullptr);
+    stk::mesh::put_field_on_mesh(*elementReynolds_, *part, nullptr);
+  }
 }
 
 void
@@ -74,6 +90,16 @@ LowMachEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 {
   momentum_->register_interior_algorithm(part);
   continuity_->register_interior_algorithm(part);
+
+  if (courantReynolds_) {
+    courantReynolds_->add_part(part);
+  }
+  else {
+    courantReynolds_ = std::make_unique<ComputeCourantReynoldsScsElemAlg>(
+      realm_.bulk(), part, realm_.coordinates(), momentum_->velocity(),
+      momentum_->density(), momentum_->viscosity(), *elementCourant_,
+      *elementReynolds_, realm_.time_state());
+  }
 }
 
 void
@@ -109,6 +135,12 @@ LowMachEquationSystem::initialize_connectivity()
 }
 
 void
+LowMachEquationSystem::initial_work()
+{
+  compute_courant_reynolds();
+}
+
+void
 LowMachEquationSystem::pre_timestep_work(const double time)
 {
   momentum_->pre_timestep_work(time);
@@ -126,7 +158,7 @@ LowMachEquationSystem::solve_and_update()
     isInit_ = false;
   }
 
-  const double tau = realm_.time_step();
+  const double tau = realm_.time_state().timeStep;
 
   for (int k = 0; k < options_.maxIterations; ++k) {
 
@@ -156,6 +188,21 @@ LowMachEquationSystem::solve_and_update()
     Kokkos::fence();
     momentum_->add_time_solve_and_update(timer.seconds());
   }
+
+  compute_courant_reynolds();
+}
+
+void
+LowMachEquationSystem::compute_courant_reynolds()
+{
+  courantReynolds_->execute();
+
+  MareXEnv::self().marexOutputP0()
+    << name() << std::scientific << std::setprecision(6)
+    << ": Courant min/max " << courantReynolds_->min_courant() << " / "
+    << courantReynolds_->max_courant() << ", Reynolds min/max "
+    << courantReynolds_->min_reynolds() << " / "
+    << courantReynolds_->max_reynolds() << std::endl;
 }
 
 void
@@ -175,6 +222,21 @@ LowMachEquationSystem::copy_lagged()
     continuity_->dpdx_lagged(),
     stk::mesh::selectField(continuity_->dpdx()),
     stk::ngp::ExecSpace());
+}
+
+double
+LowMachEquationSystem::compute_adaptive_time_step() const
+{
+  const TimeStepControlOptions& control = realm_.options().timeStepControl;
+  const double dt = realm_.time_state().timeStep;
+  const double maxCourant = courantReynolds_->max_courant();
+
+  // No flow: grow by the full factor.
+  const double scaling = maxCourant > 0.0
+    ? std::clamp(control.targetCourant / maxCourant,
+                 1.0 / control.changeFactor, control.changeFactor)
+    : control.changeFactor;
+  return dt * scaling;
 }
 
 double

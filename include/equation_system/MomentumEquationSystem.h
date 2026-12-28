@@ -57,6 +57,10 @@ public:
 
   stk::mesh::Field<double>& velocity_lagged() { return *velocityLagged_; }
 
+  stk::mesh::Field<double>& density() { return *density_; }
+
+  stk::mesh::Field<double>& viscosity() { return *viscosity_; }
+
   // u -= tau/rho (dpdx - dpdxLagged) on every node with velocity.
   void project_nodal_velocity(
     const stk::mesh::Field<double>& dpdx,

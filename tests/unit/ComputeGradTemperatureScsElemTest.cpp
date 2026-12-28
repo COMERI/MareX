@@ -19,6 +19,7 @@
 
 #include <stk_mesh/base/BulkData.hpp>
 #include <stk_mesh/base/Field.hpp>
+#include <stk_mesh/base/MeshBuilder.hpp>
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Selector.hpp>
 #include <stk_mesh/base/CoordinateSystems.hpp>
@@ -32,6 +33,7 @@
 #include <iostream>
 #include <iomanip>
 #include <cmath>
+#include <memory>
 #include <string>
 
 int
@@ -58,6 +60,11 @@ main(int argc, char** argv)
     const mare::AlgorithmType bcAlgType = mare::WALL;
 
     stk::io::StkMeshIoBroker io(comm);
+
+    // No aura: MareX does not use ghosted elements.
+    auto meshBuilder = std::make_shared<stk::mesh::MeshBuilder>(comm);
+    meshBuilder->set_aura_option(stk::mesh::BulkData::NO_AUTO_AURA);
+    io.set_mesh_builder(meshBuilder);
 
     // Decompose the serial mesh when run on more than one rank.
     io.property_add(Ioss::Property("DECOMPOSITION_METHOD", "RCB"));

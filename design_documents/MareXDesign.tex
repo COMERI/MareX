@@ -1572,10 +1572,8 @@ System & Mode \\
 \midrule
 steady linear heat conduction; transient with constant properties and
 $\Delta t$ & \texttt{keep} \\
-constant-coefficient Poisson (continuity) on a fixed mesh, fixed
-$\Delta t$ & \texttt{keep} \\
-the same with a varying $\Delta t$ (the matrix is scaled) &
-\texttt{reuse} \\
+continuity on a fixed mesh, any $\Delta t$ ($\Delta t$ is divided out of
+the matrix) & \texttt{keep} \\
 advection--diffusion (momentum, scalars), variable properties &
 \texttt{reuse} or \texttt{recompute} \\
 changing connectivity (mesh motion with topology change, adaptivity) &
@@ -2259,11 +2257,50 @@ $\dot m\,u_i + p_{\mathrm{bip}}A_i$, with $\dot m$ the continuity mass flow
 face ip.  By default the specified pressure is static,
 $p_{\mathrm{bip}} = p_{\mathrm{bc}}$.  With
 \texttt{open\_user\_data: use\_total\_pressure: yes} it is a total pressure
-where the flow enters, $p_{\mathrm{bip}} = p_{\mathrm{bc}} -
-\frac{1}{2}\rho|\mathbf{u}|^2$ (a nodal factor
+where fluid is entrained ($u_n < 0$), $p_{\mathrm{bip}} = p_{\mathrm{bc}} -
+\frac{1}{2}\rho u_n^2$, with $u_n$ the normal component of the ip velocity (a nodal factor
 \texttt{open\_total\_pressure\_factor}, 0 or 1 per open part).  Continuity's
 open flux and the open closure of $G_jp$ use the same $p_{\mathrm{bip}}$
-(one helper, \texttt{open\_pressure\_bip}).
+(one helper, \texttt{open\_pressure\_bip}).  Figure~\ref{fig:open} shows the
+two directions of flow; $p_{\mathrm{bip}}$ enters in three places:
+\begin{itemize}
+\item the penalty in $\dot m$, $\tau\lambda|\mathbf{A}|(p_{\mathrm{ip}} -
+p_{\mathrm{bip}})$ (Section~\ref{sec:lowmach});
+\item the boundary closure of the projected gradient, $p_{\mathrm{bip}}A_j$;
+\item the pressure force in momentum, $p_{\mathrm{bip}}A_i$.
+\end{itemize}
+\begin{figure}[htb]
+\centering
+\input{figures/openBoundary.tex}
+\caption{The open boundary at a face integration point (red cross) and its
+interface (red line) of the shaded control volume.  The momentum flux is
+$\dot m\,u_i + p_{\mathrm{bip}}A_i$ in both directions, with $\dot m$ the
+continuity mass flow including the pressure stabilization and the penalty.
+Fluid that leaves carries the interior velocity; entrained fluid carries the
+normal velocity $\dot m/(\rho|\mathbf{A}|)$ (negative, so into the domain)
+and the tangential part of the specified open velocity,
+$\mathbf{u}_{t,\mathrm{spec}} = \mathbf{u}_{\mathrm{spec}} -
+(\mathbf{u}_{\mathrm{spec}}\cdot\mathbf{n})\mathbf{n}$, zero by default.  The advected velocity switches on the sign of $\dot m$,
+$p_{\mathrm{bip}}$ on the sign of the ip velocity's normal component $u_n$.}
+\label{fig:open}
+\end{figure}
+
+The same steps hold for the quadratic face (Figure~\ref{fig:opentri6}):
+$\dot m_j$, the interior velocity, $p_{\mathrm{ip}}$ and $p_{\mathrm{bc}}$
+are evaluated once per ip; $\dot m$, the penalty, $p_{\mathrm{bip}}$ and both
+direction tests are evaluated for each sub-face the ip feeds, with its area
+vector $\mathbf{A}(ip,s)$.
+\begin{figure}[htb]
+\centering
+\input{figures/openBoundaryTri6.tex}
+\caption{Open faces of the linear and quadratic elements.  Percentages: the
+share of the area of the highlighted ip (red) that goes to each node's
+sub-face.  Tri3: one ip per sub-face.  Tri6: the ips are the nodes, and each
+feeds all six sub-faces with the weights $W_2(ip,s)$, shown for node 3.  The
+weights of a vertex ip sum to zero, five of the six being negative, so the
+outward area magnitude is $|\mathbf{A}|\,\mathtt{area\_sign}(ip,s)$.}
+\label{fig:opentri6}
+\end{figure}
 
 \paragraph{Mare-Nalu's open kernel.}
 \texttt{MomentumOpenAdvDiffElemKernel} forms the dilatation term as
@@ -2287,16 +2324,17 @@ u_z = \frac{f_z}{4\mu}\left(R^2 - x^2 - y^2\right),\qquad u_x = u_y = 0,
 this profile and the pressure drop replaces the force once continuity is
 in, so the case stays exact for the full low-Mach equations.
 
-\paragraph{Meshes.}  \texttt{mesh/3d\_tet4\_pipe.exo} (77,952 Tet4, 14,905
-nodes) is the laboratory mesh with every wall vertex moved radially onto
-$r = R$: the original wall is faceted (3,514 of 3,610 wall vertices inside
-the cylinder, down to $r = 0.009914$, where the exact $u_z$ is 0.085).
-\texttt{mesh/3d\_tet10\_pipe.exo} (111,542 nodes) adds the edge midpoints of
-the projected Tet4 mesh and moves the wall ones onto the cylinder, so its
-wall faces are curved.  Wall nodes moved by at most $9.4\times10^{-5}$ and
-every element keeps at least 0.93 of its original $\det J$, so the interior
-needs no smoothing.  The meshes were made by a one-off converter that is
-not kept.
+\paragraph{Meshes.}  \texttt{mesh/3d\_tet4\_pipe\_snapped.exo} (77,952 Tet4,
+14,905 nodes) is Mare-Nalu's laboratory mesh (\texttt{3d\_tet4\_pipe.exo},
+not in this repository) with every wall vertex moved radially onto $r = R$:
+the original wall is faceted (3,514 of 3,610 wall vertices inside the
+cylinder, down to $r = 0.009914$, where the exact $u_z$ is 0.085).
+\texttt{mesh/3d\_tet10\_pipe\_snapped.exo} (111,542 nodes) adds the edge
+midpoints of the snapped Tet4 mesh and moves the wall ones onto the cylinder,
+so its wall faces are curved.  Wall nodes moved by at most $9.4\times10^{-5}$
+and every element keeps at least 0.93 of its original $\det J$, so the
+interior needs no smoothing.  The meshes were made by a one-off converter
+that is not kept.
 
 \paragraph{Results.}  Two nonlinear iterations (the first solves, the
 second finds $|R|$ below $10^{-12}$), GMRES with Jacobi, tolerance $10^{-8}$:
@@ -2319,7 +2357,7 @@ error is that of the wall geometry and the open ends; Tet4 carries its full
 $O(h^2)$ error.  The geometry matters: on the faceted wall, Tet10 with only
 the edge midpoints projected gives $L_2 = 4.4\times10^{-3}$, and with
 straight edges $8.1\times10^{-2}$, worse than Tet4.  Tet4 itself is about
-1.5 times worse on the projected mesh than on the faceted one
+1.5 times worse on the snapped mesh than on the faceted one
 ($L_2$ $2.60\times10^{-2}$); on the faceted mesh the wall error partly
 cancels the discretization error.
 
@@ -2374,7 +2412,7 @@ At an SCS integration point the mass flux is
 \dot m_j = \rho u_j - \tau\left(\frac{\partial p}{\partial x_j} - G_j p\right),
 \qquad \dot m = \dot m_j A_j,\qquad \tau = \Delta t,
 \]
-with $\rho$, $u$ and $G p$ interpolated from the nodes and $\partial
+with the product $\rho u$ and $G p$ interpolated from the nodes and $\partial
 p/\partial x_j$ the element gradient at the point (helper
 \texttt{mass\_flux\_ip}).  The pressure-stabilization term vanishes for a
 linear pressure, which the lumped $G p$ reproduces exactly.  Continuity
@@ -2383,6 +2421,14 @@ from the lagged velocity and lagged $G p$ with the current pressure, which
 is the mass flow continuity satisfied in the previous iteration: lagged
 copies of two nodal fields replace the stored integration-point mass flow
 and the algorithms that compute it in Mare-Nalu.
+
+\paragraph{Why the helper returns a vector.}  \texttt{mass\_flux\_ip} returns
+$\dot m_j$, and each caller forms $\dot m = \dot m_j A_j$ per interface: on
+Tet10 one point serves several interfaces, each with its own area vector.  A
+helper that returned $\dot m$ for each interface instead gave identical
+results but made the Tet10 continuity assembly 7.5\% slower (four paired
+runs; Tet4 unchanged within the noise; the cause was not determined), so the
+vector form is kept.
 
 \subsection{Continuity}
 
@@ -2402,7 +2448,7 @@ p_{\mathrm{open}}),\qquad
 on the face:element pair, with $p_{\mathrm{open}}$ from
 \texttt{open\_pressure\_bip}: the specified static pressure, or with
 \texttt{use\_total\_pressure: yes} the total pressure
-$p_{\mathrm{bc}} - \frac{1}{2}\rho|\mathbf{u}|^2$ where the flow enters.
+$p_{\mathrm{bc}} - \frac{1}{2}\rho u_n^2$ where fluid is entrained.
 
 \subsection{Projected pressure gradient}
 
@@ -2478,11 +2524,16 @@ centreline velocity of 4.39.  The momentum budget closes (friction 34.8
 plus an entrance loss of about $2.25\cdot\frac{1}{2}\rho\bar u^2 \approx
 5.4$ against the applied 40), so the solution is right for that boundary
 condition; static pressure is the default, as in Mare-Nalu.
-\item \emph{Mare-Nalu.}  On Mare-Nalu's faceted copy of the mesh, MareX
-gives a centreline velocity of 4.992 against Mare-Nalu's 4.948, an RMS
-difference of 0.043 in velocity; the remaining difference is the
-discretization (Mare-Nalu blends in upwinding and runs at its own
-$\Delta t$).  Both codes decay at the slowest viscous mode,
+\item \emph{Mare-Nalu.}  The two codes' pipe cases use different meshes:
+Mare-Nalu's wall is faceted, MareX's is snapped onto the cylinder, so the
+reference norms here are MareX's own.  At a target Courant number of 2 the
+centreline velocity (exact: 5) is 5.053 in MareX and 4.950 in Mare-Nalu, each
+on its own mesh; MareX on the faceted mesh gives 4.997.  The remaining 0.95\%
+is most likely the wall boundary condition, a weak penalty here and a strong
+no-slip condition in Mare-Nalu, although this has not been isolated.  It is
+not upwinding: Mare-Nalu's input sets no blending, so its momentum advection
+is central, as here; nor is it the time step: an earlier MareX run at a fixed
+step gave 4.992.  Both codes decay at the slowest viscous mode,
 $j_{01}^2\nu/R^2 \approx 58\ \mathrm{s}^{-1}$, to the same round-off
 floors: at $t = 0.8$ the RMS momentum residual is $1.0\times10^{-20}$
 (Mare-Nalu, which divides by $\sqrt{N}$ rather than $\sqrt{3N}$:
@@ -2529,7 +2580,7 @@ main            -i input, -o log; MareXEnv; parse; Simulation
 MareXEnv        communicator and rank-0 log (Mare-Nalu: NaluEnv)
 InputOptions    plain structs and the strict YAML parser
 Simulation      realms and the time integrator
-TimeIntegrator  fixed steps: advance realms, output, update states
+TimeIntegrator  owns the time step: advance realms, output, update states
 Realm           mesh, equation systems, properties, ICs, BCs, output,
                 dual nodal volume
 Mesh            StkMeshIoBroker: read (RCB), populate, Exodus output
@@ -2648,7 +2699,8 @@ Section~\ref{sec:linsolver}), \texttt{tolerance} ($10^{-12}$),
 \texttt{output\_level} (0; read, not used yet) \\
 \texttt{realms} (list) & \texttt{name}$\ast$, \texttt{mesh}$\ast$ (path
 relative to the working directory), \texttt{use\_edges} (\texttt{no}
-only), \texttt{equation\_systems}$\ast$, \texttt{initial\_conditions},
+only), \texttt{automatic\_aura} (\texttt{no} only),
+\texttt{equation\_systems}$\ast$, \texttt{initial\_conditions},
 \texttt{material\_properties}, \texttt{solution\_options},
 \texttt{boundary\_conditions}, \texttt{solution\_norm}, \texttt{output} \\
 \texttt{equation\_systems} & \texttt{name}$\ast$,
@@ -2689,12 +2741,15 @@ or \texttt{open\_boundary\_condition}$\ast$ (a name only),
 \texttt{[velocity, poiseuille\_pipe]}) \\
 \texttt{output} & \texttt{output\_data\_base\_name}$\ast$,
 \texttt{output\_frequency} (1), \texttt{output\_node\_set} (\texttt{no}
-only), \texttt{output\_variables}$\ast$ (nodal fields) \\
+only), \texttt{output\_variables}$\ast$ (nodal or element fields) \\
+\texttt{time\_step\_control} & \texttt{target\_courant}$\ast$,
+\texttt{time\_step\_change\_factor}$\ast$ ($>1$); a realm with
+\texttt{LowMachEOM} and an adaptive step only (Section~\ref{sec:time}) \\
 \texttt{Time\_Integrators} & exactly one \texttt{StandardTimeIntegrator:}
 \texttt{name}$\ast$, \texttt{start\_time} (0),
 \texttt{termination\_step\_count}$\ast$ (number of steps),
 \texttt{time\_step}$\ast$, \texttt{time\_stepping\_type}
-(\texttt{fixed} only), \texttt{time\_step\_count} (0; the step number
+(\texttt{fixed} or \texttt{adaptive}), \texttt{time\_step\_count} (0; the step number
 before the first step), \texttt{second\_order\_accuracy} (\texttt{no}
 only), \texttt{realms}$\ast$ \\
 \bottomrule
@@ -2716,7 +2771,7 @@ accepted only with the value that matches the implemented behaviour.
 
 \texttt{Simulation(comm, options)} builds one \texttt{Realm} per realm
 entry (each realm constructs its equation systems, so an unknown system
-type throws here) and the \texttt{TimeIntegrator}, which holds pointers to
+type throws here) and, before them, the \texttt{TimeIntegrator}, which owns the time step and holds pointers to
 the realms it names, in its order.  \texttt{initialize()} calls
 \texttt{setup()} on every realm, then \texttt{initialize(startTime)} on
 every realm.  \texttt{run()} runs the time integrator, then has every
@@ -2724,10 +2779,11 @@ realm report its timers.
 
 \subsection{Time loop}
 
-\texttt{TimeIntegrator::run()} takes fixed steps:
+\texttt{TimeIntegrator::run()}:
 \begin{lstlisting}
 time = start_time
 for step = time_step_count + 1 .. time_step_count + termination_step_count:
+  if adaptive, after the first step: dt = min over realms
   time += dt
   for each realm: pre_timestep_work(time) // time-dependent boundary data
   for each realm: advance()               // nonlinear iterations
@@ -2754,12 +2810,21 @@ alternative when the copy matters.
 
 \subsection{Time step}
 
-The step is fixed for the run: \texttt{Realm::time\_step()} returns the
-input value, and \texttt{AssembleHeatCondTimeScvElemAlg} receives it at
-registration.  The scheme is backward Euler.  The objectives, not yet
-implemented, are a time integrator that owns $\Delta t$ and the time-level
-coefficients, read by the time algorithms at each execution so that the
-step can vary, and BDF2 (\texttt{second\_order\_accuracy: yes}, three
+The time integrator owns a \texttt{TimeState} (the time step).  Realms and
+algorithms keep a reference and read it at each execution, so the time
+terms, $\tau$ in the mass flow, the projection and the Courant number use
+the same value.  With \texttt{time\_stepping\_type: adaptive} the first step
+is the input \texttt{time\_step}; before each later step every equation
+system may ask for a step (\texttt{compute\_adaptive\_time\_step}; no limit
+by default) and the smallest is taken.  \texttt{LowMachEquationSystem} asks
+for
+\[
+\Delta t^{n+1} = \Delta t^n \min\left(f, \max\left(\frac{1}{f},
+\frac{\mathrm{Co}_{target}}{\mathrm{Co}_{max}}\right)\right),
+\]
+with $\mathrm{Co}_{max}$ from the last step and $f$ the
+\texttt{time\_step\_change\_factor}.  The scheme is backward Euler.  Not yet
+implemented: the time-level coefficients in \texttt{TimeState} and BDF2 (\texttt{second\_order\_accuracy: yes}, three
 states), as in Mare-Nalu.  Restart is not supported;
 \texttt{time\_step\_count} only offsets the step numbers.
 
@@ -2822,6 +2887,7 @@ initialize(startTime)         after populate: device work
   setup_bc                    register_wall_bc, register_open_bc
   populate_boundary_data      BoundaryData::execute(startTime) (device)
   initialize_connectivity     graphs, LinearSystem::finalize
+  initial_work                initial-state quantities (Courant, Reynolds)
   initialize_post_processing  norm file header
   create_output_mesh          output at the start time
 \end{lstlisting}
@@ -2852,6 +2918,18 @@ with the device field BLAS, over nodes and components:
 $L_\infty = \max|e_c|$, $L_1 = \sum|e_c|/N$, $L_2 = (\sum e_c^2/N)^{1/2}$,
 $N$ the node count.  Each \texttt{output\_frequency} step it
 appends to its file on rank 0 and logs a \texttt{Solution norm} line.
+
+\paragraph{Courant and cell Reynolds numbers.}
+\texttt{ComputeCourantReynoldsScsElemAlg} (\texttt{post\_processing/}) is
+owned by \texttt{LowMachEquationSystem}, which runs it in
+\texttt{initial\_work} and at the end of each \texttt{solve\_and\_update}.
+For the left and right nodes of each SCS interface, with
+$\Delta x = x_R - x_L$ and $u$ and $\nu = \mu/\rho$ the averages of their
+nodal values, $\mathrm{Co} = |u\cdot\Delta x|\,\Delta t/|\Delta x|^2$ and
+$\mathrm{Re} = |u\cdot\Delta x|/\nu$.  The element fields
+\texttt{element\_courant} and \texttt{element\_reynolds} hold the largest
+value in the element; their global min and max go to the log.
+
 The outer loop is the coupling loop over segregated systems; each system
 runs its own nonlinear iterations inside it
 (Section~\ref{sec:eqsys}).
@@ -2862,19 +2940,21 @@ runs its own nonlinear iterations inside it
 \begin{itemize}
 \item \emph{Construction} reads the metadata with the Ioss property
 \texttt{DECOMPOSITION\_METHOD = RCB}, so a serial mesh is decomposed on
-reading when run on more than one rank; a mesh without
+reading when run on more than one rank, and without the automatic aura
+(\texttt{NO\_AUTO\_AURA}; STK's default is on); a mesh without
 \texttt{coordinates} throws.  Fields may be declared afterwards.
 \item \emph{\texttt{populate()}} reads the bulk data and syncs the
 coordinates to the device, the first of the two host-produced transfers
 of Section~\ref{sec:sync}.  No field can be declared afterwards.
 \item \emph{\texttt{create\_output(file, variables)}} looks up each output
-variable as a nodal double field (a missing one throws), creates the
+variable as a nodal, then an element, double field (a missing one throws), creates the
 Exodus results database and writes the mesh.
 \item \emph{\texttt{write\_output(time)}} syncs each output field to the
 host, the only host read of the run, and writes one step.
 \end{itemize}
-Only nodal fields are written; \texttt{temperature\_bc} can be listed
-in \texttt{output\_variables}.
+Nodal and element fields are written; \texttt{temperature\_bc} and
+\texttt{element\_courant}, for example, can be listed in
+\texttt{output\_variables}.
 
 \section{Equation Systems}\label{sec:eqsys}
 
@@ -2946,8 +3026,10 @@ for k < max_iterations:
   solution += increment            // field_axpy<DeviceSpace>
   post_update()                    // virtual, empty in the base
 \end{lstlisting}
-Each iteration logs $|R|$ and the linear iterations (and whether the
-linear solve converged).  $|R|$ is the RMS residual, the 2-norm divided by
+Each iteration logs $|R|$, the scaled residual $|R|/|R_1|$ ($R_1$ the
+residual of the step's first iteration; for information, not used to judge
+convergence) and the linear iterations (and whether the linear solve
+converged).  $|R|$ is the RMS residual, the 2-norm divided by
 the square root of the global number of rows ($N\,n_{\mathrm{dof}}$), so
 a tolerance means the same on every mesh and for scalar and vector
 systems.  The first iteration always solves, so every step is corrected
@@ -3389,7 +3471,8 @@ input, log, norm file and output take the test's name
 system \texttt{LowMachEOM}) starts the pipe from rest, driven by the open
 pressures (40 and 0) with no body force: momentum
 \texttt{lumped\_time\_advection\_diffusion}, continuity \texttt{advection},
-20 steps of $\Delta t = 10^{-4}$, two nonlinear iterations per step
+20 adaptive steps (the first $10^{-4}$, target Courant number 0.2, change
+factor 1.25), two nonlinear iterations per step
 (\texttt{convergence\_tolerance} $10^{-10}$, so the second one solves).
 It is a regression test (the norms measure the distance from the steady
 profile), on 1 and 2 ranks against one gold, relative $10^{-8}$.  The
@@ -3398,7 +3481,7 @@ Gauss--Seidel (\texttt{reuse}: the matrix changes with the mass flow every
 step), tolerance $10^{-5}$, 50 iterations, Krylov space 50; continuity
 GMRES with MueLu (\texttt{keep}: the matrix is constant), tolerance
 $10^{-5}$, 100 iterations, Krylov space 100.  The 2-rank norms match the
-gold to $8\times10^{-10}$ relative.  The
+gold to $7\times10^{-9}$ relative.  The
 Tet10 case is not registered yet: its momentum solve does not converge.
 
 \section{Manufactured-Solution Convergence}\label{sec:mms}
@@ -3695,6 +3778,14 @@ every kind (one shared owner map).  Values come through
 \texttt{user\_function\_name} and boundary data
 (\texttt{ConstantBoundaryData}, \texttt{UserFunctionBoundaryData}), which
 already refill time-dependent fields before every step.
+\item \textbf{Aura.}  The automatic aura is off
+(\texttt{NO\_AUTO\_AURA}; the realm key \texttt{automatic\_aura}
+accepts only \texttt{no}).  MareX has not explored its use: every local
+element is owned, and parallel data move only through shared nodes.
+Relying on the aura would change core pieces (row selection, nodal
+updates, element fields): $T \mathrel{+}= \delta T$ updates row nodes
+only, so aura nodes would need a ghost update before algorithms that read
+them.
 \item \textbf{AlgorithmDriver keying.}  Key the field
 \texttt{AlgorithmDriver} by the full \texttt{AlgorithmKey} (with the
 face:element pair) and register sideblocks instead of surfaces or
@@ -3709,8 +3800,6 @@ single-level MueLu problem fails in Amesos2 on more than one rank
 exclusive scan of the owned counts, sent to shared copies once per
 connectivity) would remove the limit on \texttt{coarse: max size}; only
 if a real case needs it.
-\item \textbf{Ghost nodes.}  $T \mathrel{+}= \delta T$ updates row nodes
-only; aura nodes need a ghost update before algorithms that read them.
 \item \textbf{Element coverage.}  Quad4 SCS, Hex8 and Wedge6 SCV/SCS
 element classes (with the shifted gradient option for hexes, as
 \texttt{shiftedGradOp\_} in Mare-Nalu), wall pairs Tri3:Wedge6,
@@ -3727,9 +3816,7 @@ conduction solution does not depend on $k$; a variable-$k$ exact solution
 is needed to test the conductivity path.
 \item \textbf{Assembly cost.}  Profile the assembly kernels against
 Mare-Nalu's (Section~\ref{sec:timers}).
-\item \textbf{Application.}  The time step is fixed at registration
-(variable steps need the algorithms to read it from the time integrator);
-only constant properties and initial conditions (other kinds are new
+\item \textbf{Application.}  Only constant properties and initial conditions (other kinds are new
 \texttt{MaterialProperty} and \texttt{InitialCondition} classes, with a
 type key in the input); no restart; \texttt{output\_level} is read but
 not used.
@@ -3744,9 +3831,7 @@ in the time helpers, backward Euler on the first step, $\tau =
 \Delta t/\gamma_1$); a $\partial\rho/\partial t$ term in continuity
 (right-hand side only); a design-order $G p$ by a consistent-mass
 projection (a linear solve), then the Tet10 start-up.  Next project:
-Courant and P\'eclet post-processing (Courant for a later adaptive time
-step, P\'eclet reported) with a mass-balance report; variable $\Delta t$
-needs the algorithms to read it at execution.  Residual-based
+a mass-balance report.  Residual-based
 stabilization (NSO), no upwinding.  A separate pressure term, or an input
 check, so that momentum without advection still sees the pressure.  The
 advective penalty at walls and inflows, an inflow condition, enthalpy, and

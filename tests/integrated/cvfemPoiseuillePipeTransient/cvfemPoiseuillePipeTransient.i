@@ -27,8 +27,12 @@ linear_solvers:
 realms:
 
   - name: fluidRealm
-    mesh: mesh/3d_tet4_pipe.exo
+    mesh: mesh/3d_tet4_pipe_snapped.exo
     use_edges: no
+
+    time_step_control:
+      target_courant: 0.2
+      time_step_change_factor: 1.25
 
     equation_systems:
       name: theEqSys
@@ -116,7 +120,7 @@ Time_Integrators:
       start_time: 0
       termination_step_count: 20
       time_step: 1.0e-4
-      time_stepping_type: fixed
+      time_stepping_type: adaptive
       time_step_count: 0
       second_order_accuracy: no
 
