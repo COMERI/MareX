@@ -61,10 +61,12 @@ LinearSolver::muelu(LinearSystem& linsys)
 {
   if (muelu_.is_null()
       || options_.preconditionerUpdate == PreconditionerUpdate::Recompute) {
-    // Hierarchy from the XML file, with the coordinates as user data. Reuse
-    // keeps R and P unless the file sets another reuse type.
+    // Hierarchy from the XML file, with the coordinates as user data and the
+    // dofs per node as the block size. Reuse keeps R and P unless the file
+    // sets another reuse type.
     Teuchos::ParameterList params;
     params.set("xml parameter file", options_.mueluXmlFile);
+    params.set("number of equations", linsys.num_dof());
     if (options_.preconditionerUpdate == PreconditionerUpdate::Reuse) {
       params.set("reuse: type", "RP");
     }

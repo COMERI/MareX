@@ -79,6 +79,8 @@ set(APP_SOURCES
     src/simulation/TimeIntegrator.cpp
     src/equation_system/EquationSystem.cpp
     src/equation_system/HeatCondEquationSystem.cpp
+    src/equation_system/LowMachEquationSystem.cpp
+    src/equation_system/MomentumEquationSystem.cpp
     src/linear_system/LinearSolver.cpp
     src/linear_system/LinearSystem.cpp
     src/algorithm/AlgorithmDriver.cpp
@@ -87,11 +89,15 @@ set(APP_SOURCES
     src/gradient/ComputeNodalGradScalarScsElemAlg.cpp
     src/gradient/ComputeNodalGradScalarScsBoundaryAlg.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
+    src/diffusion/AssembleMomentumDiffusionScsElemAlg.cpp
     src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
+    src/diffusion/AssembleMomentumDiffusionScsPenaltyWallAlg.cpp
+    src/diffusion/AssembleMomentumDiffusionScsOpenAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
+    src/source/AssembleMomentumBodyForceScvElemAlg.cpp
     src/user_function/NodalUserFunction.cpp
     src/post_processing/SolutionNormPostProcessing.cpp
 )
@@ -339,3 +345,10 @@ add_mare_convergence_test(cvfemHCMMSConvTet4 cvfemHCMMSConvergence 4 1.0e-8 1.8
     cube_tet4_8_perturbed cube_tet4_16_perturbed cube_tet4_32_perturbed)
 add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
+
+# steady Poiseuille pipe flow against the exact profile on one mesh: no
+# order check
+add_mare_convergence_test(cvfemPoiseuillePipeTet4 cvfemPoiseuillePipe 1 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeTet4 cvfemPoiseuillePipe 2 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeTet10 cvfemPoiseuillePipe 1 1.0e-8 0 3d_tet10_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeTet10 cvfemPoiseuillePipe 2 1.0e-8 0 3d_tet10_pipe)

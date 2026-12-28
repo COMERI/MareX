@@ -106,26 +106,6 @@ std::vector<std::string> target_names(
   return {target.as<std::string>()};
 }
 
-// A map of names to numbers.
-std::map<std::string, double> numbers(
-  const YAML::Node& node,
-  const std::string& where)
-{
-  if (!node.IsMap()) {
-    input_error(node, where, "expected a map of names to values");
-  }
-  std::map<std::string, double> values;
-  for (const auto& entry : node) {
-    try {
-      values[entry.first.as<std::string>()] = entry.second.as<double>();
-    }
-    catch (const YAML::Exception&) {
-      input_error(entry.second, where, "expected a number");
-    }
-  }
-  return values;
-}
-
 // A list entry that is a map with a single key, e.g. "- HeatConduction: {...}".
 std::pair<std::string, YAML::Node> single_entry(
   const YAML::Node& node,
@@ -167,6 +147,24 @@ std::map<std::string, std::string> user_functions(
     functions[dof] = name;
   }
   return functions;
+}
+
+// A velocity: a list of three numbers.
+std::vector<double> velocity(
+  const YAML::Node& node,
+  const std::string& where)
+{
+  std::vector<double> values;
+  try {
+    values = node.as<std::vector<double>>();
+  }
+  catch (const YAML::Exception&) {
+    input_error(node, where, "velocity expects a list of numbers");
+  }
+  if (values.size() != 3) {
+    input_error(node, where, "velocity expects three components");
+  }
+  return values;
 }
 
 LinearSolverOptions parse_linear_solver(const YAML::Node& node)
@@ -248,7 +246,7 @@ void parse_equation_systems(const YAML::Node& node, RealmOptions& realm)
   }
   for (const YAML::Node& entry : systems) {
     const auto [type, body] = single_entry(entry, "systems");
-    if (type != "HeatConduction") {
+    if (type != "HeatConduction" && type != "LowMachEOM") {
       input_error(entry, "systems", "unknown equation system '" + type + "'");
     }
     check_keys(body, type, {"name", "max_iterations", "convergence_tolerance"});
@@ -272,7 +270,25 @@ InitialConditionOptions parse_initial_condition(const YAML::Node& node)
   InitialConditionOptions options;
   options.name = required<std::string>(node, "constant", where);
   options.targetNames = target_names(node, where);
-  options.values = numbers(node["value"], where);
+  // A number for a scalar field, a list of numbers for a vector field.
+  const YAML::Node values = node["value"];
+  if (!values.IsMap()) {
+    input_error(values, where, "expected a map of names to values");
+  }
+  for (const auto& entry : values) {
+    const std::string field = entry.first.as<std::string>();
+    try {
+      if (entry.second.IsSequence()) {
+        options.vectorValues[field] = entry.second.as<std::vector<double>>();
+      }
+      else {
+        options.values[field] = entry.second.as<double>();
+      }
+    }
+    catch (const YAML::Exception&) {
+      input_error(entry.second, where, "expected a number or a list of numbers");
+    }
+  }
   return options;
 }
 
@@ -295,15 +311,24 @@ MaterialPropertyOptions parse_material_properties(const YAML::Node& node)
 void parse_solution_options(const YAML::Node& node, RealmOptions& realm)
 {
   const std::string where = "solution_options";
-  check_keys(node, where, {"name", "options"});
+  check_keys(node, where, {"name", "divU_stress_scaling", "options"});
+
+  realm.divUStressScaling =
+    optional(node, "divU_stress_scaling", realm.divUStressScaling, where);
 
   for (const YAML::Node& entry : node["options"]) {
     const auto [option, body] = single_entry(entry, where);
-    if (option != "pde_contributions") {
+    if (option == "pde_contributions") {
+      realm.pdeContributions =
+        body.as<std::map<std::string, std::vector<std::string>>>();
+    }
+    else if (option == "source_term_parameters") {
+      realm.sourceTermParameters =
+        body.as<std::map<std::string, std::vector<double>>>();
+    }
+    else {
       input_error(entry, where, "unknown option '" + option + "'");
     }
-    realm.pdeContributions =
-      body.as<std::map<std::string, std::vector<std::string>>>();
   }
 }
 
@@ -329,6 +354,9 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
       const std::string key = entry.first.as<std::string>();
       if (key == "user_function_name") {
         options.userFunctions = user_functions(entry.second, where);
+      }
+      else if (key == "velocity") {
+        options.velocity = velocity(entry.second, where);
       }
       else {
         try {
@@ -372,6 +400,29 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
                 "wall_user_data must be empty (adiabatic), 'temperature' (a value "
                 "or user_function_name), or 'heat_transfer_coefficient' and "
                 "'reference_temperature'");
+  }
+  return options;
+}
+
+// The value of open_boundary_condition is only a name; pressure is static
+// where the flow leaves and total where it enters.
+OpenBoundaryConditionOptions parse_open_bc(const YAML::Node& node)
+{
+  const std::string where = "boundary_conditions";
+  check_keys(node, where,
+             {"open_boundary_condition", "target_name", "open_user_data"});
+
+  OpenBoundaryConditionOptions options;
+  options.name = required<std::string>(node, "open_boundary_condition", where);
+  options.targetNames = target_names(node, where);
+
+  const YAML::Node data = node["open_user_data"];
+  if (data && data.size() > 0) {
+    check_keys(data, where, {"pressure", "velocity"});
+    options.pressure = optional(data, "pressure", options.pressure, where);
+    if (data["velocity"]) {
+      options.velocity = velocity(data["velocity"], where);
+    }
   }
   return options;
 }
@@ -457,7 +508,12 @@ RealmOptions parse_realm(const YAML::Node& node)
     parse_solution_options(node["solution_options"], realm);
   }
   for (const YAML::Node& bc : node["boundary_conditions"]) {
-    realm.wallBoundaryConditions.push_back(parse_wall_bc(bc));
+    if (bc["open_boundary_condition"]) {
+      realm.openBoundaryConditions.push_back(parse_open_bc(bc));
+    }
+    else {
+      realm.wallBoundaryConditions.push_back(parse_wall_bc(bc));
+    }
   }
   if (node["output"]) {
     realm.output = parse_output(node["output"]);
@@ -569,6 +625,15 @@ void print_numbers(std::ostream& os, const std::map<std::string, double>& values
   }
 }
 
+void print_vector(std::ostream& os, const std::vector<double>& values)
+{
+  os << "[";
+  for (std::size_t k = 0; k < values.size(); ++k) {
+    os << (k == 0 ? "" : ", ") << values[k];
+  }
+  os << "]";
+}
+
 } // namespace
 
 SimulationOptions parse_input_file(const std::string& fileName)
@@ -623,11 +688,21 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       print_names(os, terms);
       os << "\n";
     }
+    for (const auto& [dof, parameters] : r.sourceTermParameters) {
+      os << "      " << dof << " source term parameters ";
+      print_vector(os, parameters);
+      os << "\n";
+    }
+    os << "      div(u) stress scaling " << r.divUStressScaling << "\n";
     for (const InitialConditionOptions& ic : r.initialConditions) {
       os << "    initial condition " << ic.name << " on ";
       print_names(os, ic.targetNames);
       os << ": ";
       print_numbers(os, ic.values);
+      for (const auto& [field, values] : ic.vectorValues) {
+        os << (ic.values.empty() ? "" : ", ") << field << " = ";
+        print_vector(os, values);
+      }
       os << "\n";
     }
     os << "    material properties on ";
@@ -642,6 +717,20 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       print_numbers(os, bc.userData);
       for (const auto& [dof, function] : bc.userFunctions) {
         os << " " << dof << " = " << function;
+      }
+      if (!bc.velocity.empty()) {
+        os << " velocity = ";
+        print_vector(os, bc.velocity);
+      }
+      os << "\n";
+    }
+    for (const OpenBoundaryConditionOptions& bc : r.openBoundaryConditions) {
+      os << "    open " << bc.name << " on ";
+      print_names(os, bc.targetNames);
+      os << ": pressure = " << bc.pressure;
+      if (!bc.velocity.empty()) {
+        os << ", velocity = ";
+        print_vector(os, bc.velocity);
       }
       os << "\n";
     }

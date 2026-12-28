@@ -11,6 +11,7 @@
 #include "simulation/Realm.h"
 #include "user_function/NodalUserFunction.h"
 
+#include <stk_io/IossBridge.hpp>
 #include <stk_mesh/base/FieldBLAS.hpp>
 #include <stk_mesh/base/GetEntities.hpp>
 #include <stk_mesh/base/NgpTypes.hpp>
@@ -41,9 +42,14 @@ SolutionNormPostProcessing::SolutionNormPostProcessing(
       &meta.declare_field<double>(stk::topology::NODE_RANK, dofName + "_exact");
     norm.error =
       &meta.declare_field<double>(stk::topology::NODE_RANK, dofName + "_error");
+    const int numComponents = user_function_num_components(dofName, functionName);
+    if (numComponents == 3) {
+      stk::io::set_field_output_type(*norm.exact, stk::io::FieldOutputType::VECTOR_3D);
+      stk::io::set_field_output_type(*norm.error, stk::io::FieldOutputType::VECTOR_3D);
+    }
     for (stk::mesh::Part* part : parts_) {
-      stk::mesh::put_field_on_mesh(*norm.exact, *part, nullptr);
-      stk::mesh::put_field_on_mesh(*norm.error, *part, nullptr);
+      stk::mesh::put_field_on_mesh(*norm.exact, *part, numComponents, nullptr);
+      stk::mesh::put_field_on_mesh(*norm.error, *part, numComponents, nullptr);
     }
     norms_.push_back(norm);
   }

@@ -27,10 +27,12 @@ LinearSystem::
 LinearSystem(
   stk::mesh::BulkData& bulk,
   stk::mesh::Field<int>& localIds,
-  const Teuchos::RCP<const Teuchos::Comm<int>>& comm)
+  const Teuchos::RCP<const Teuchos::Comm<int>>& comm,
+  const int numDof)
   : bulk_(bulk),
     localIds_(localIds),
-    comm_(comm)
+    comm_(comm),
+    numDof_(numDof)
 {
   // nothing to do
 }
@@ -75,7 +77,7 @@ LinearSystem::register_nodes(
   std::sort(ownedNodes.begin(), ownedNodes.end(), byGlobalId);
   std::sort(sharedNodes.begin(), sharedNodes.end(), byGlobalId);
 
-  // Row index = position in nodes_.
+  // Node index = position in nodes_.
   numOwned_ = ownedNodes.size();
 
   nodes_ = ownedNodes;
@@ -90,7 +92,7 @@ LinearSystem::register_nodes(
     rowOfGlobalId_[gid] = static_cast<LO>(row);
   }
 
-  // One empty column set per row.
+  // One empty column set per node.
   connections_.assign(nodes_.size(), std::set<GO>());
 }
 
@@ -189,21 +191,46 @@ LinearSystem::finalize()
   const Tpetra::global_size_t invalid =
     Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid();
 
+  // Row global ids, node-major: the dofs of a node are consecutive.
+  const GO numDof = static_cast<GO>(numDof_);
+  auto dofGlobalId = [numDof](const GO nodeId, const int dof) {
+    return numDof * (nodeId - 1) + dof + 1;
+  };
+
+  std::vector<GO> rowGlobalIds;
+  rowGlobalIds.reserve(globalIds_.size() * numDof_);
+  for (const GO nodeId : globalIds_) {
+    for (int d = 0; d < numDof_; ++d) {
+      rowGlobalIds.push_back(dofGlobalId(nodeId, d));
+    }
+  }
+
   // Owned rows come first in the owned+shared map, in the same order as in the
   // owned map, so the owned rows of the two maps share local ids.
   ownedMap_ =
     Teuchos::rcp(new MapType(
       invalid,
-      Teuchos::ArrayView<const GO>(globalIds_.data(), numOwned_),
+      Teuchos::ArrayView<const GO>(rowGlobalIds.data(), numOwned_ * numDof_),
       0,
       comm_));
 
   ownedPlusSharedMap_ =
     Teuchos::rcp(new MapType(
       invalid,
-      Teuchos::ArrayView<const GO>(globalIds_.data(), globalIds_.size()),
+      Teuchos::ArrayView<const GO>(rowGlobalIds.data(), rowGlobalIds.size()),
       0,
       comm_));
+
+  // One entry per owned node, for nodal data such as coordinates.
+  ownedNodeMap_ = ownedMap_;
+  if (numDof_ > 1) {
+    ownedNodeMap_ =
+      Teuchos::rcp(new MapType(
+        invalid,
+        Teuchos::ArrayView<const GO>(globalIds_.data(), numOwned_),
+        0,
+        comm_));
+  }
 
   importer_ =
     Teuchos::rcp(new ImportType(ownedMap_, ownedPlusSharedMap_));
@@ -262,16 +289,20 @@ LinearSystem::finalize()
 
   // One length per owned+shared row, filled on the host.
   Kokkos::DualView<std::size_t*, GraphType::device_type>
-    rowLengths("rowLengths", nodes_.size());
+    rowLengths("rowLengths", rowGlobalIds.size());
 
   auto rowLengthsHost = rowLengths.view_host();
 
-  // Local columns plus remote columns (owned boundary rows only).
-  for (std::size_t row = 0; row < nodes_.size(); ++row) {
-    const auto it = remoteColumns.find(static_cast<LO>(row));
-    rowLengthsHost(row) =
-      connections_[row].size()
+  // Local columns plus remote columns (owned boundary nodes only); every
+  // column node brings numDof columns to each dof row of the node.
+  for (std::size_t node = 0; node < nodes_.size(); ++node) {
+    const auto it = remoteColumns.find(static_cast<LO>(node));
+    const std::size_t numColumnNodes =
+      connections_[node].size()
       + (it == remoteColumns.end() ? 0 : it->second.size());
+    for (int d = 0; d < numDof_; ++d) {
+      rowLengthsHost(node * numDof_ + d) = numColumnNodes * numDof_;
+    }
   }
 
   // Written on the host; copy to the device for Tpetra.
@@ -290,13 +321,20 @@ LinearSystem::finalize()
   // owners and fills the graph.
   graph_->beginAssembly();
 
-  for (std::size_t row = 0; row < connections_.size(); ++row) {
-    const std::vector<GO> columns(connections_[row].begin(),
-                                  connections_[row].end());
+  for (std::size_t node = 0; node < connections_.size(); ++node) {
+    std::vector<GO> columns;
+    columns.reserve(connections_[node].size() * numDof_);
+    for (const GO columnNode : connections_[node]) {
+      for (int d = 0; d < numDof_; ++d) {
+        columns.push_back(dofGlobalId(columnNode, d));
+      }
+    }
 
-    graph_->insertGlobalIndices(
-      globalIds_[row],
-      Teuchos::ArrayView<const GO>(columns.data(), columns.size()));
+    for (int d = 0; d < numDof_; ++d) {
+      graph_->insertGlobalIndices(
+        dofGlobalId(globalIds_[node], d),
+        Teuchos::ArrayView<const GO>(columns.data(), columns.size()));
+    }
   }
 
   graph_->endAssembly();
@@ -306,9 +344,9 @@ LinearSystem::finalize()
 
   rhs_ = Teuchos::rcp(new VectorType(ownedMap_, importer_, 1, true));
 
-  // Store each node's row and column local id for the device kernels. The
-  // column ids belong to the column map that the matrix uses while it is open
-  // for assembly.
+  // Store each node's row and column local id of its first dof for the device
+  // kernels. The column ids belong to the column map that the matrix uses
+  // while it is open for assembly; a node's dofs must be consecutive there.
   matrix_->beginAssembly();
 
   const auto columnMap = matrix_->getColMap();
@@ -317,11 +355,19 @@ LinearSystem::finalize()
     // Host write, once; synced to the device below.
     auto idData = localIds_.data<stk::mesh::ReadWrite, stk::ngp::HostSpace>();
 
-    for (std::size_t row = 0; row < nodes_.size(); ++row) {
-      auto id = idData.entity_values(nodes_[row]);
-      id(stk::mesh::ComponentIdx(0)) = static_cast<int>(row);
-      id(stk::mesh::ComponentIdx(1)) =
-        static_cast<int>(columnMap->getLocalElement(globalIds_[row]));
+    for (std::size_t node = 0; node < nodes_.size(); ++node) {
+      const LO column =
+        columnMap->getLocalElement(dofGlobalId(globalIds_[node], 0));
+      for (int d = 1; d < numDof_; ++d) {
+        if (columnMap->getLocalElement(dofGlobalId(globalIds_[node], d))
+            != column + d) {
+          throw std::runtime_error(
+            "LinearSystem::finalize: dofs of a node are not consecutive columns");
+        }
+      }
+      auto id = idData.entity_values(nodes_[node]);
+      id(stk::mesh::ComponentIdx(0)) = static_cast<int>(node * numDof_);
+      id(stk::mesh::ComponentIdx(1)) = static_cast<int>(column);
     }
   }
 
@@ -382,17 +428,19 @@ LinearSystem::copy_stk_to_tpetra(
   auto xView = x.getLocalViewDevice(Tpetra::Access::OverwriteAll);
 
   const int numComponents = static_cast<int>(x.getNumVectors());
+  const int numDof = numDof_;
 
+  // x has one row per owned node: the node index of its first dof row.
   stk::mesh::for_each_entity_run(
     ngpMesh,
     stk::topology::NODE_RANK,
     s_owned,
     KOKKOS_LAMBDA(const stk::mesh::FastMeshIndex& index) {
-      const LO row =
-        idData.entity_values(index)(stk::mesh::ComponentIdx(0));
+      const LO node =
+        idData.entity_values(index)(stk::mesh::ComponentIdx(0)) / numDof;
       auto values = fieldData.entity_values(index);
       for (int c = 0; c < numComponents; ++c) {
-        xView(row, c) = values(stk::mesh::ComponentIdx(c));
+        xView(node, c) = values(stk::mesh::ComponentIdx(c));
       }
     });
 }
@@ -426,11 +474,12 @@ LinearSystem::copy_tpetra_to_stk(
 
     auto xView = x.getLocalViewDevice(Tpetra::Access::ReadOnly);
 
-    // Local copy for the device lambda (no capture of this).
-    const LO numOwned = static_cast<LO>(numOwned_);
+    // Local copies for the device lambda (no capture of this).
+    const LO numOwned = static_cast<LO>(numOwned_ * numDof_);
+    const int numDof = numDof_;
 
-    // Owned nodes take their value from x; shared nodes owned elsewhere are
-    // zeroed so the parallel sum below leaves them with the owner's value.
+    // Owned nodes take their values from x; shared nodes owned elsewhere are
+    // zeroed so the parallel sum below leaves them with the owner's values.
     stk::mesh::for_each_entity_run(
       ngpMesh,
       stk::topology::NODE_RANK,
@@ -438,9 +487,11 @@ LinearSystem::copy_tpetra_to_stk(
       KOKKOS_LAMBDA(const stk::mesh::FastMeshIndex& index) {
         const LO row =
           idData.entity_values(index)(stk::mesh::ComponentIdx(0));
-
-        fieldData.entity_values(index)(stk::mesh::ComponentIdx(0)) =
-          row < numOwned ? xView(row, 0) : 0.0;
+        auto values = fieldData.entity_values(index);
+        for (int d = 0; d < numDof; ++d) {
+          values(stk::mesh::ComponentIdx(d)) =
+            row < numOwned ? xView(row + d, 0) : 0.0;
+        }
       });
   }
 

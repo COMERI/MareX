@@ -64,13 +64,29 @@ EquationSystem::pre_timestep_work(const double time)
 }
 
 void
+EquationSystem::register_open_bc_fields(
+  stk::mesh::Part& /*part*/,
+  const OpenBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
+EquationSystem::register_open_bc(
+  stk::mesh::Part* /*part*/,
+  const OpenBoundaryConditionOptions& /*bc*/)
+{
+}
+
+void
 EquationSystem::register_solution(
   const std::string& dofName,
   stk::mesh::Field<double>& solution,
   stk::mesh::Field<double>& increment,
-  const stk::mesh::PartVector& parts)
+  const stk::mesh::PartVector& parts,
+  const int numDof)
 {
   dofName_ = dofName;
+  numDof_ = numDof;
   solution_ = &solution;
   increment_ = &increment;
   localIds_ = &realm_.meta().declare_field<int>(
@@ -86,7 +102,8 @@ EquationSystem::initialize_linear_system()
   Teuchos::RCP<const Teuchos::Comm<int>> comm =
     Teuchos::rcp(new Teuchos::MpiComm<int>(realm_.bulk().parallel()));
 
-  linsys_ = std::make_unique<LinearSystem>(realm_.bulk(), *localIds_, comm);
+  linsys_ =
+    std::make_unique<LinearSystem>(realm_.bulk(), *localIds_, comm, numDof_);
   linsys_->register_nodes(stk::mesh::selectField(*localIds_));
 
   driver_ = std::make_unique<SolverAlgDriver>(realm_.bulk(), *linsys_);
@@ -100,12 +117,12 @@ EquationSystem::initialize_connectivity()
   const LinearSolverOptions& solver = realm_.linear_solver(dofName_);
   linsolver_ = std::make_unique<LinearSolver>(solver);
 
-  // MueLu aggregation and repartitioning use the owned-row coordinates; the
+  // MueLu aggregation and repartitioning use the owned-node coordinates; the
   // mesh does not move, so they are copied once.
   if (solver.useMueLu) {
     const unsigned numDim = realm_.bulk().mesh_meta_data().spatial_dimension();
     Teuchos::RCP<LinearSystem::MultiVector> coordinates =
-      Teuchos::rcp(new LinearSystem::MultiVector(linsys_->owned_map(), numDim));
+      Teuchos::rcp(new LinearSystem::MultiVector(linsys_->owned_node_map(), numDim));
     linsys_->copy_stk_to_tpetra(realm_.coordinates(), *coordinates);
     linsolver_->set_coordinates(coordinates);
   }

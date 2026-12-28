@@ -13,6 +13,8 @@
 #include <stk_mesh/base/Field.hpp>
 #include <stk_mesh/base/Part.hpp>
 
+#include <vector>
+
 // A constant value of one nodal boundary field on one part.
 
 namespace mare{
@@ -26,7 +28,14 @@ public:
     stk::mesh::Part& part,
     const double value);
 
-  // field = value on the part, on the device.
+  // One value per field component.
+  ConstantBoundaryData(
+    stk::mesh::Field<double>& field,
+    stk::mesh::Part& part,
+    const std::vector<double>& values);
+
+  // field = value (every component) or values (by component) on the part, on
+  // the device.
   void execute(const double time) override;
 
   bool time_dependent() const override { return false; }
@@ -37,7 +46,7 @@ private:
 
   stk::mesh::Part& part_;
 
-  const double value_;
+  const std::vector<double> values_;
 };
 
 } // namespace mare

@@ -37,7 +37,18 @@ ConstantInitialCondition::ConstantInitialCondition(
   const double value,
   const stk::mesh::PartVector& parts)
   : field_(get_nodal_field(meta, fieldName)),
-    value_(value),
+    values_{value},
+    parts_(parts)
+{
+}
+
+ConstantInitialCondition::ConstantInitialCondition(
+  stk::mesh::MetaData& meta,
+  const std::string& fieldName,
+  const std::vector<double>& values,
+  const stk::mesh::PartVector& parts)
+  : field_(get_nodal_field(meta, fieldName)),
+    values_(values),
     parts_(parts)
 {
 }
@@ -49,10 +60,17 @@ ConstantInitialCondition::execute()
   for (unsigned state = 0; state < field_.number_of_states(); ++state) {
     stk::mesh::Field<double>& stateField =
       field_.field_of_state(static_cast<stk::mesh::FieldState>(state));
-    stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-      value_,
-      stateField,
-      stk::mesh::selectUnion(parts_) & stk::mesh::selectField(stateField));
+    const stk::mesh::Selector selector =
+      stk::mesh::selectUnion(parts_) & stk::mesh::selectField(stateField);
+    if (values_.size() == 1) {
+      stk::mesh::field_fill<stk::ngp::DeviceSpace>(values_[0], stateField, selector);
+    }
+    else {
+      for (std::size_t c = 0; c < values_.size(); ++c) {
+        stk::mesh::field_fill<stk::ngp::DeviceSpace>(
+          values_[c], stateField, static_cast<int>(c), selector);
+      }
+    }
   }
 }
 

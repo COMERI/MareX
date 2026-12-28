@@ -820,8 +820,9 @@ their arguments are not used.  One algorithm object therefore serves every
 part of its type, and execution selects the union of its parts.  A
 different class of the same type is a separate algorithm.
 \texttt{AlgorithmType} is \texttt{INTERIOR}, \texttt{WALL}
-(specified-value walls: the weak wall temperature) or \texttt{WALL\_HF}
-(heat-flux walls: convection, adiabatic).  Separate types give separate
+(specified-value walls: the weak wall temperature and wall velocity),
+\texttt{WALL\_HF} (heat-flux walls: convection, adiabatic) or
+\texttt{OPEN} (open boundaries).  Separate types give separate
 algorithms of one class, so a class can read a different field on each
 (Section~\ref{sec:bc}).
 
@@ -1103,7 +1104,8 @@ solve is a separate class, \texttt{LinearSolver}
 
 \subsubsection{Rows}
 
-One row per mesh node (one degree of freedom per node at present).
+One row per degree of freedom of a mesh node: \texttt{numDof} rows per
+node (1 for a scalar, the spatial dimension for momentum; below).
 \texttt{register\_nodes(rowSelector)} chooses the nodes that get rows:
 \begin{itemize}
 \item locally owned nodes (\texttt{locally\_owned\_part()}), sorted by
@@ -1115,7 +1117,31 @@ Ghosted (aura) nodes get no rows.  The row status of a node follows from
 these two selectors alone; Mare-Nalu's \texttt{getDofStatus} is
 deliberately not ported.  Periodic and non-conformal interfaces will be
 added later by widening the selectors.  The global id of a row is the STK
-node id.
+node id when \texttt{numDof} is 1.
+
+\subsubsection{Block degrees of freedom}
+
+\texttt{LinearSystem(bulk, localIdsField, numDof = 1)} solves
+\texttt{numDof} unknowns per node as one monolithic system (momentum is a
+$3\times3$ block system, not three scalar solves).  Numbering is node
+major:
+\[
+\text{row gid} = \texttt{numDof}\,(\text{node id} - 1) + d + 1,
+\qquad
+\text{row lid} = \texttt{numDof}\cdot\text{node index} + d,
+\]
+so the dofs of a node are consecutive rows and, on the column map,
+consecutive columns (\texttt{finalize()} checks this and throws
+otherwise).  Everything node based stays node based: the rows and their
+order, the declared connections, the shared-row exchange and the exact row
+lengths are computed per node and expanded to full
+$\texttt{numDof}\times\texttt{numDof}$ blocks only when the graph is
+filled (a column node brings \texttt{numDof} columns to every dof row of
+the node).  The local-id field holds the row and column local id of the
+node's first dof.  \texttt{owned\_node\_map()} is the owned map of nodes
+(the owned map itself when \texttt{numDof} is 1), for nodal data such as
+the MueLu coordinates.  With \texttt{numDof} = 1 every map, graph and id is
+as before, and the scalar tests are unchanged to the last digit.
 
 \subsubsection{Tpetra objects}
 
@@ -1152,8 +1178,8 @@ The reverse path, from the owned solution back to shared nodes, is
 \subsubsection{Node-to-row map on the device}
 
 A two-component integer nodal field (\texttt{linear\_system\_local\_ids})
-holds, for every row node, its row local id and its column local id on
-this rank.  It is filled on the host in \texttt{finalize()} and synced to
+holds, for every row node, the row local id and the column local id of
+its first dof on this rank.  It is filled on the host in \texttt{finalize()} and synced to
 the device.  A device kernel therefore turns element nodes into matrix
 indices by reading a field; no hash table or host lookup is involved.
 
@@ -1292,11 +1318,14 @@ explicitly as in Mare-Nalu.  The algorithms and kernels are unaffected.
 holding the device local matrix, the device right-hand-side view and the
 device local-id data.  Its one operation,
 \begin{lstlisting}
-sum_into<nodesPerElement>(nodes, lhs, rhs)  // lhs row-major, square
+sum_into<nodesPerElement, numDof = 1>(nodes, lhs, rhs)  // lhs row-major, square
 \end{lstlisting}
-takes the node count as a template argument (the caller's
-\texttt{Element::nodesPerElement}), so its local-id scratch arrays are
-sized at compile time for any element; debug builds
+takes the node and dof counts as template arguments (the caller's
+\texttt{Element::nodesPerElement} and, for a block system, the spatial
+dimension), so its local-id scratch arrays are sized at compile time for
+any element.  The element matrix has $n\,\texttt{numDof}$ rows, row and
+column $(i, a)$ at $i\,\texttt{numDof} + a$, matching the node-major
+numbering; debug builds
 abort if \texttt{nodes.size()} differs.  It reads the row and column local ids of the nodes, adds each row of
 \texttt{lhs} with
 \begin{lstlisting}
@@ -1311,13 +1340,14 @@ missing connection.  The handle is valid between
 \subsubsection{Copies between STK and Tpetra}\label{sec:copyback}
 
 \texttt{copy\_tpetra\_to\_stk(x, field)} is a device kernel over the row
-nodes: an owned node receives \texttt{x(row)}, a shared node receives
-zero, and \texttt{parallel\_sum<DeviceSpace>} then gives every shared node
+nodes: an owned node receives \texttt{x(row + d)} in component $d$ of
+every dof, a shared node receives zero, and \texttt{parallel\_sum<DeviceSpace>} then gives every shared node
 its owner's value.  STK's NGP \texttt{copy\_owned\_to\_shared} is not used
 because it routes the data through the host.
 \texttt{copy\_stk\_to\_tpetra(field, x)} is the reverse, a device kernel
 over the owned row nodes writing every component of the field into the
-columns of a multivector on the owned map; it fills the coordinates
+columns of a multivector on the owned node map (\texttt{owned\_node\_map()},
+one row per node whatever \texttt{numDof}); it fills the coordinates
 passed to MueLu (Section~\ref{sec:linsolver}).
 
 \subsection{SolverAlgorithm}
@@ -1577,7 +1607,10 @@ coordinates are an owned-map multivector filled once from the
 (Section~\ref{sec:copyback}) and passed with \texttt{set\_coordinates}.
 For \texttt{reuse}, MareX sets \texttt{reuse: type} to \texttt{RP} (keep
 restriction and prolongation); MueLu's own default is \texttt{none}, a
-full rebuild.  Values in the XML file override those set in code, so the
+full rebuild.  MareX also sets \texttt{number of equations} to the
+system's \texttt{numDof}, so a block system (momentum) is aggregated by
+node, with the coordinates on the node map.  Values in the XML file
+override those set in code, so the
 file may choose another reuse type.  The tests use
 \texttt{tests/xml/muelu.xml}, which each test directory links as
 \texttt{xml/}: smoothed aggregation with distance-Laplacian dropping
@@ -1608,6 +1641,8 @@ Test & Preconditioner & Update \\
 Gauss--Seidel & \texttt{keep} \\
 \texttt{cvfemHCMMSConvTet4}, \texttt{Tet10} (steady) & MueLu &
 \texttt{keep} \\
+\texttt{cvfemPoiseuillePipeTet4}, \texttt{Tet10} (steady momentum) &
+Jacobi & \texttt{keep} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1618,7 +1653,11 @@ partition: one gold file serves 1 and 2 ranks to $10^{-10}$ absolute,
 while symmetric Gauss--Seidel and MueLu change the first-iteration
 residual norm with the decomposition (the norm is coupled to the linear
 tolerance, $10^{-5}$).  \texttt{gauss\_seidel} is accepted but not
-tested.
+tested.  MueLu on the $3\times3$ momentum system works but is not in a
+test: on the pipe it takes 8 (Tet4) and 28 (Tet10) GMRES iterations
+against Jacobi's 87 and 319, and its Tet10 norms change by $2\times10^{-6}$
+relative between 1 and 2 ranks, above the pipe tests' $10^{-8}$
+(Section~\ref{sec:momentum}).
 
 \section{Heat Conduction}\label{sec:heat}
 
@@ -2020,6 +2059,10 @@ $V(ip, s)$, $\rho$, $c_p$, $T$, $T^{\mathrm{old}}$, $\Delta t$ \\
 $\partial N/\partial x$, $\mathbf{A}(ip, s)$, $k$, $\phi$ \\
 \texttt{scalar\_source\_ip} & SCV & \texttt{ip\_node(ip, s)}, $V(ip, s)$,
 source at the ip \\
+\texttt{momentum\_diffusion\_ip} & SCS & \texttt{lrscv(ip, s, $\cdot$)},
+$\partial N/\partial x$, $\mathbf{A}(ip, s)$, $\mu$, $\mathbf{u}$ \\
+\texttt{vector\_source\_ip} & SCV & \texttt{ip\_node(ip, s)}, $V(ip, s)$,
+vector source at the ip \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2069,6 +2112,211 @@ algorithm then call it.  Advection, for example, is
 \texttt{scalar\_advection\_ip} in the same SCS loop, after diffusion; it
 needs the mass flow at each SCS integration point, and upwinding variants
 are separate helpers chosen by the algorithm at registration.
+
+\section{Momentum (Steady Stokes)}\label{sec:momentum}
+
+Momentum is the first block system and the start of the low-Mach
+equations.  It solves, at present without advection, time term or
+continuity,
+\[
+-\nabla\cdot\boldsymbol{\tau} = \mathbf{f},
+\qquad
+\tau_{ij} = \mu\left(\frac{\partial u_i}{\partial x_j}
+ + \frac{\partial u_j}{\partial x_i}\right)
+ - \frac{2}{3}\mu\,\frac{\partial u_k}{\partial x_k}\,\delta_{ij},
+\]
+with a constant body force $\mathbf{f}$ in place of the pressure gradient.
+The three components are one monolithic $3\times3$ block system
+(\texttt{numDof} = 3, Section~\ref{sec:linsys}), assembled in residual form
+and solved for the velocity increment like heat conduction.  Pure Stokes
+is a stepping stone, not a kept capability: the same verification case
+stays valid when advection and continuity are added, because its exact
+solution also solves the full equations.
+
+\subsection{Equation systems}
+
+\texttt{LowMachEquationSystem} (input type \texttt{LowMachEOM}) is the
+container of the low-Mach systems; it holds a
+\texttt{MomentumEquationSystem} (named \texttt{MomentumEQS}) and forwards
+every realm call to it (field registration, linear-system set-up,
+algorithms, boundary data, connectivity, \texttt{solve\_and\_update}, norm
+and timers).  Continuity and enthalpy join it as further members, each with
+its own linear system.  \texttt{MomentumEquationSystem}:
+\begin{itemize}
+\item \emph{Terms:} \texttt{pde\_contributions: velocity}, each
+\texttt{diffusion} or \texttt{body\_force}; \texttt{body\_force} needs
+\texttt{source\_term\_parameters: velocity} with three values.
+\item \emph{Fields:} \texttt{velocity} (two states, vector),
+\texttt{uTmp} (the increment), \texttt{viscosity} on the interior parts;
+\texttt{velocity\_bc} (vector) on wall sideblocks;
+\texttt{register\_solution("velocity", ..., nDim)}.
+\item \emph{Algorithms:} one class per term and per boundary kind:
+\end{itemize}
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Term or boundary & Class & Type \\
+\midrule
+\texttt{diffusion} & \texttt{AssembleMomentumDiffusionScsElemAlg} &
+\texttt{INTERIOR} \\
+\texttt{body\_force} & \texttt{AssembleMomentumBodyForceScvElemAlg} &
+\texttt{INTERIOR} \\
+wall & \texttt{AssembleMomentumDiffusionScsPenaltyWallAlg} &
+\texttt{WALL} \\
+open & \texttt{AssembleMomentumDiffusionScsOpenAlg} & \texttt{OPEN} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Interior diffusion}
+
+\texttt{AssembleMomentumDiffusionScsElemAlg} is
+\texttt{AssembleDiffusionScsElemAlg} for a vector: one gather (coordinates,
+$\mu$, $\mathbf{u}$), the SCS geometry, an ip loop of
+\texttt{momentum\_diffusion\_ip} and one
+\texttt{sum\_into<nodesPerElement, nDim>}.  At each SCS ip and interface,
+with $\mu$ interpolated from the nodes, the helper adds the flux
+$-\tau_{ij}A_j$ of each component $i$ to the left and right nodes:
+\begin{itemize}
+\item the diagonal part $-\mu\,\partial u_i/\partial x_j\,A_j$, whose
+derivative is the same for every component, in column $(c, i)$;
+\item the transpose part $-\mu\,\partial u_j/\partial x_i\,A_j$, in the
+off-diagonal columns $(c, j)$; it couples the components, which is why the
+system is a block system;
+\item the dilatation part $\frac{2}{3}\mu(\nabla\cdot\mathbf{u})A_i$,
+explicit (right-hand side only) and scaled by
+\texttt{divU\_stress\_scaling} (\texttt{solution\_options}, default 0).
+\end{itemize}
+The kernel was checked against Mare-Nalu's
+\texttt{MomentumAdvDiffElemKernel}, whose diffusion part is the same.
+
+\subsection{Body force}
+
+\texttt{AssembleMomentumBodyForceScvElemAlg} adds $f_i V_s$ to the
+right-hand side of the node of each SCV through
+\texttt{vector\_source\_ip}; the force is constant, so there is no lhs and
+no shape-function table.
+
+\subsection{Wall: weak velocity}
+
+MareX has no Dirichlet rows: every specified value is imposed weakly.
+\texttt{AssembleMomentumDiffusionScsPenaltyWallAlg} (face:element,
+\texttt{WALL}) is the vector form of the wall-temperature penalty
+(Section~\ref{sec:heat}): at each face ip, for each component,
+\[
+F_i = -\tau_{ij}A_j + \lambda\,(u_i - u_i^{\mathrm{bc}})\,|\mathbf{A}|,
+\qquad
+\lambda = 2\mu/L,\quad
+1/L = \sum_{\text{face nodes}}\frac{\partial N}{\partial x_j}A_j/|\mathbf{A}|,
+\]
+with the full stress from the element gradients (diagonal and transpose
+parts implicit, the dilatation part explicit and scaled) and
+$u^{\mathrm{bc}}$ the nodal field \texttt{velocity\_bc} interpolated to the
+ip.  \texttt{velocity\_bc} is set per sideblock by
+\texttt{ConstantBoundaryData} from \texttt{wall\_user\_data: velocity}
+(three values; no slip when absent).  An inflow will use its own field,
+\texttt{velocity\_inflow\_bc}, so that a node on the edge between a wall and
+an inflow does not take the wrong value; the penalty is to be generalized
+with an advective contribution when advection is added.  Mare-Nalu imposes
+momentum walls strongly (Dirichlet rows); this is a deliberate departure.
+
+\subsection{Open boundary}
+
+An open boundary passes the interior shear out of the domain and leaves the
+normal stress to the pressure.  \texttt{AssembleMomentumDiffusionScsOpenAlg}
+(face:element, \texttt{OPEN}) assembles the full-stress flux with its normal
+component removed,
+\[
+F_i = P_{il}F_l,\qquad
+F_l = -\mu\left(\frac{\partial u_l}{\partial x_j}
+ + \frac{\partial u_j}{\partial x_l}\right)A_j,\qquad
+P_{il} = \delta_{il} - n_i n_l,
+\]
+implicit in both parts.  The dilatation stress is
+$\frac{2}{3}\mu(\nabla\cdot\mathbf{u})A_i$, along $\mathbf{n}$, so $P$
+removes it and the algorithm has no \texttt{divU} term.
+
+\paragraph{Why the projection.}  With $\mathbf{A} = \mathbf{n}|\mathbf{A}|$,
+the projected flux is
+$-\mu|\mathbf{A}|\,[\partial\mathbf{u}_t/\partial n + \nabla_t u_n]$, while
+$\partial\mathbf{u}/\partial n = 0$ would keep only
+$-\mu|\mathbf{A}|\,\nabla_t u_n$.  The difference is the shear
+$\partial\mathbf{u}_t/\partial n$, which is zero only for fully developed
+flow; for the vortical flows that usually leave a domain the projection
+lets it leave rather than imposing that it vanish.
+
+\paragraph{Pressure (with continuity).}  The open flux will be
+$\dot m\,u_i + p_{\mathrm{bip}}A_i$, with $\dot m$ the continuity mass flow
+(pressure stabilization included) and $p_{\mathrm{bip}}$ computed at the
+face ip: the specified pressure (static) where the flow leaves, and the
+specified pressure taken as a total pressure,
+$p_{\mathrm{bc}} - \frac{1}{2}\rho|\mathbf{u}|^2$, where it enters.
+Continuity's open flux uses the same $p_{\mathrm{bip}}$.  The input already
+reads \texttt{open\_user\_data: pressure} and \texttt{velocity}; neither is
+used yet.
+
+\paragraph{Mare-Nalu's open kernel.}
+\texttt{MomentumOpenAdvDiffElemKernel} forms the dilatation term as
+$\frac{2}{3}\mu\sum_j(\partial u_j/\partial x_j)A_j$, which contracts the
+area index with the derivative index (on a $z$ face it gives
+$\frac{2}{3}\mu\,\partial u_z/\partial z\,|\mathbf{A}|$, not
+$\frac{2}{3}\mu(\nabla\cdot\mathbf{u})|\mathbf{A}|$), and adds the same
+scalar to every component, so the tangential projection leaves a residue.
+It is harmless by default, since the scaling is 0.
+
+\subsection{Verification: Poiseuille pipe}
+
+The pipe of Mare-Nalu's laboratory case (axis $z$ from 0 to 0.2, radius
+$R = 0.01$, $\mu = 10^{-3}$): open ends with the pressure drop of 40 as a
+body force $f_z = 200$, a no-slip wall.  The exact solution is
+\[
+u_z = \frac{f_z}{4\mu}\left(R^2 - x^2 - y^2\right),\qquad u_x = u_y = 0,
+\]
+5 on the axis, the user function \texttt{poiseuille\_pipe}
+(\texttt{PoiseuillePipeVelocity}, three components).  Advection is zero for
+this profile and the pressure drop replaces the force once continuity is
+in, so the case stays exact for the full low-Mach equations.
+
+\paragraph{Meshes.}  \texttt{mesh/3d\_tet4\_pipe.exo} (77,952 Tet4, 14,905
+nodes) is the laboratory mesh with every wall vertex moved radially onto
+$r = R$: the original wall is faceted (3,514 of 3,610 wall vertices inside
+the cylinder, down to $r = 0.009914$, where the exact $u_z$ is 0.085).
+\texttt{mesh/3d\_tet10\_pipe.exo} (111,542 nodes) adds the edge midpoints of
+the projected Tet4 mesh and moves the wall ones onto the cylinder, so its
+wall faces are curved.  Wall nodes moved by at most $9.4\times10^{-5}$ and
+every element keeps at least 0.93 of its original $\det J$, so the interior
+needs no smoothing.  The meshes were made by a one-off converter that is
+not kept.
+
+\paragraph{Results.}  Two nonlinear iterations (the first solves, the
+second finds $|R|$ below $10^{-12}$), GMRES with Jacobi, tolerance $10^{-8}$:
+\begin{center}
+\small
+\begin{tabular}{lrrlll}
+\toprule
+Mesh & nodes & GMRES its & $L_\infty$ & $L_1$ & $L_2$ \\
+\midrule
+Tet4 & 14,905 & 87 & $9.33\times10^{-2}$ & $3.95\times10^{-2}$ &
+$3.84\times10^{-2}$ \\
+Tet10 & 111,542 & 322 & $1.99\times10^{-3}$ & $5.78\times10^{-4}$ &
+$5.72\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+On the same elements Tet10 is 47 ($L_\infty$) to 68 ($L_1$) times more
+accurate.  The profile is quadratic, which Tet10 represents exactly, so its
+error is that of the wall geometry and the open ends; Tet4 carries its full
+$O(h^2)$ error.  The geometry matters: on the faceted wall, Tet10 with only
+the edge midpoints projected gives $L_2 = 4.4\times10^{-3}$, and with
+straight edges $8.1\times10^{-2}$, worse than Tet4.  Tet4 itself is about
+1.5 times worse on the projected mesh than on the faceted one
+($L_2$ $2.60\times10^{-2}$); on the faceted mesh the wall error partly
+cancels the discretization error.
+
+MueLu (Section~\ref{sec:linsolver}) needs 8 and 28 iterations; Tet10 on 1
+and 2 ranks takes 27.7 and 11.8 s against Jacobi's 32.7 and 17.8 s.  The
+tests keep Jacobi, which does not depend on the partition.
 
 \section{Application}\label{sec:app}
 
@@ -2226,29 +2474,38 @@ only), \texttt{equation\_systems}$\ast$, \texttt{initial\_conditions},
 \texttt{max\_iterations} (1; the realm's outer iterations),
 \texttt{solver\_system\_specification}$\ast$ (dof to solver name),
 \texttt{systems}$\ast$ (list) \\
-\texttt{systems} entry & \texttt{HeatConduction:} \texttt{name}$\ast$,
+\texttt{systems} entry & \texttt{HeatConduction:} or
+\texttt{LowMachEOM:} \texttt{name}$\ast$,
 \texttt{max\_iterations} (1), \texttt{convergence\_tolerance}
 ($10^{-5}$) \\
 \texttt{initial\_conditions} (list) & \texttt{constant}$\ast$ (its name),
-\texttt{target\_name}$\ast$, \texttt{value}$\ast$ (field to number) \\
+\texttt{target\_name}$\ast$, \texttt{value}$\ast$ (field to a number, or
+to a list of one value per component, e.g.\ \texttt{velocity: [0, 0, 0]})
+\\
 \texttt{material\_properties} & \texttt{target\_name}$\ast$ (the interior
 parts), \texttt{specifications}: list of \texttt{name}, \texttt{type}
 (\texttt{constant} only), \texttt{value} \\
-\texttt{solution\_options} & \texttt{name}, \texttt{options}: list of
-single-key entries; only \texttt{pde\_contributions} (dof to a list of
-terms) \\
+\texttt{solution\_options} & \texttt{name},
+\texttt{divU\_stress\_scaling} (0; Section~\ref{sec:momentum}),
+\texttt{options}: list of single-key entries, \texttt{pde\_contributions}
+(dof to a list of terms) or \texttt{source\_term\_parameters} (dof to a
+list of numbers; the momentum body force) \\
 \texttt{boundary\_conditions} (list) &
 \texttt{wall\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{wall\_user\_data} (names to
-numbers, and \texttt{user\_function\_name} (dof to function name; a
-known (dof, name) pair, at present \texttt{temperature:
-steady\_3d\_thermal}); their keys give the
-type; absent or empty is adiabatic, Section~\ref{sec:bc}) \\
+numbers, \texttt{velocity} (three numbers; the wall velocity), and
+\texttt{user\_function\_name} (dof to function name; a known (dof, name)
+pair, \texttt{temperature: steady\_3d\_thermal}); the heat keys give the
+type; absent or empty is adiabatic, Section~\ref{sec:bc});
+or \texttt{open\_boundary\_condition}$\ast$ (a name only),
+\texttt{target\_name}$\ast$, \texttt{open\_user\_data}
+(\texttt{pressure} (0), \texttt{velocity} (three numbers)) \\
 \texttt{solution\_norm} & \texttt{output\_frequency} (1),
 \texttt{file\_name} (\texttt{norms.dat}), \texttt{spacing} (12),
 \texttt{precision} (6; \texttt{percision} accepted),
 \texttt{target\_name}$\ast$, \texttt{dof\_user\_function\_pair}$\ast$
-(list of [dof, function]) \\
+(list of [dof, function]: \texttt{[temperature, steady\_3d\_thermal]},
+\texttt{[velocity, poiseuille\_pipe]}) \\
 \texttt{output} & \texttt{output\_data\_base\_name}$\ast$,
 \texttt{output\_frequency} (1), \texttt{output\_node\_set} (\texttt{no}
 only), \texttt{output\_variables}$\ast$ (nodal fields) \\
@@ -2264,7 +2521,9 @@ only), \texttt{realms}$\ast$ \\
 \end{center}
 
 The regression inputs (\texttt{tests/integrated/cvfemHC/cvfemHC.i} and its
-lumped twin) use every block and are the reference examples.  A new
+lumped twin) use every block and are the reference examples;
+\texttt{cvfemPoiseuillePipe.i} is the momentum example (vector initial
+condition, body force, wall velocity, open boundaries).  A new
 capability extends the schema in the same way: a new key is added to its
 block's allowed list, and a Mare-Nalu key that is not implemented yet is
 accepted only with the value that matches the implemented behaviour.
@@ -2350,8 +2609,11 @@ reading, one per face:element pair.  They are resolved once, in
 (sideblock, boundary condition) pairs, and a sideblock named by two
 boundary conditions throws.  Registering sideblocks rather than surfaces
 is what gives each solver algorithm a single face:element pair
-(Section~\ref{sec:solverdriver}).  Later kinds (open, symmetry) get lists
-of their own.
+(Section~\ref{sec:solverdriver}).
+\item \emph{Open parts} are resolved the same way into
+\texttt{openSideBlocks\_}.  One owner map is shared by the kinds, so a
+sideblock named by a wall and an open condition also throws.  Later kinds
+(inflow, symmetry) get lists of their own.
 \end{itemize}
 An unknown part name throws, naming the realm.
 
@@ -2364,7 +2626,7 @@ setup()                       before populate: metadata only
   create_mesh                 read metadata (RCB)
   setup_parts                 interior parts, wall sideblocks
   setup_nodal_fields          dual_nodal_volume; register_nodal_fields
-  setup_bc_fields             register_wall_bc_fields(sideblock, bc)
+  setup_bc_fields             register_wall_bc_fields, register_open_bc_fields
   setup_property              MaterialProperty objects
   setup_initial_conditions    InitialCondition objects
   setup_post_processing       SolutionNormPostProcessing fields
@@ -2375,7 +2637,7 @@ initialize(startTime)         after populate: device work
   populate_initial_conditions InitialCondition::execute (device)
   initialize_linear_systems   LinearSystem rows, SolverAlgDriver
   setup_interior_algorithms   register_interior_algorithm(part)
-  setup_bc                    register_wall_bc(sideblock, bc)
+  setup_bc                    register_wall_bc, register_open_bc
   populate_boundary_data      BoundaryData::execute(startTime) (device)
   initialize_connectivity     graphs, LinearSystem::finalize
   initialize_post_processing  norm file header
@@ -2400,11 +2662,13 @@ output(step, time):   write if step % output_frequency == 0
 \end{lstlisting}
 \paragraph{Solution norms.}  \texttt{SolutionNormPostProcessing}
 (\texttt{post\_processing/}) declares \texttt{<dof>\_exact} and
-\texttt{<dof>\_error} on its targets, fills the exact field from the user
-function, forms the error with \texttt{field\_copy} and
-\texttt{field\_axpy}, and takes nodal norms over owned target nodes with
-the device field BLAS: $L_\infty = \max|e|$, $L_1 = \sum|e|/N$,
-$L_2 = (\sum e^2/N)^{1/2}$.  Each \texttt{output\_frequency} step it
+\texttt{<dof>\_error} on its targets with the user function's number of
+components (\texttt{user\_function\_num\_components}), fills the exact
+field from the user function, forms the error with \texttt{field\_copy}
+and \texttt{field\_axpy}, and takes nodal norms over owned target nodes
+with the device field BLAS, over nodes and components:
+$L_\infty = \max|e_c|$, $L_1 = \sum|e_c|/N$, $L_2 = (\sum e_c^2/N)^{1/2}$,
+$N$ the node count.  Each \texttt{output\_frequency} step it
 appends to its file on rank 0 and logs a \texttt{Solution norm} line.
 The outer loop is the coupling loop over segregated systems; each system
 runs its own nonlinear iterations inside it
@@ -2447,6 +2711,7 @@ Member & Role \\
 \texttt{localIds\_} & \texttt{<dof>\_local\_ids}: row and column local ids \\
 \texttt{dofName\_}, \texttt{solution\_}, \texttt{increment\_} & the unknown and
 its increment field \\
+\texttt{numDof\_} & components of the unknown (rows per node) \\
 \texttt{firstResidualNorm\_} & residual norm at the first iteration of the step \\
 \texttt{boundaryData\_} & \texttt{BoundaryData} objects (\texttt{add\_boundary\_data}) \\
 timers & \texttt{solve\_and\_update}, assemble, solve, misc \\
@@ -2458,12 +2723,14 @@ The realm calls, in order:
 before populate:
   register_nodal_fields(interiorParts)      pure virtual
   register_wall_bc_fields(sideblock, bc)    pure virtual, each wall sideblock
+  register_open_bc_fields(sideblock, bc)    virtual, empty, each open sideblock
 after populate:
-  initialize_linear_system()                base
+  initialize_linear_system()                virtual, base
   register_interior_algorithm(part)         pure virtual, each interior part
   register_wall_bc(sideblock, bc)           pure virtual, each wall sideblock
-  populate_boundary_data(startTime)         base: every boundary data
-  initialize_connectivity()                 base: driver, finalize, solver
+  register_open_bc(sideblock, bc)           virtual, empty, each open sideblock
+  populate_boundary_data(startTime)         virtual, base: every boundary data
+  initialize_connectivity()                 virtual, base: driver, finalize, solver
 each time step:
   pre_timestep_work(time)                   virtual, base: time-dependent data
   solve_and_update()                        virtual, loop in the base
@@ -2471,12 +2738,16 @@ each time step:
 \end{lstlisting}
 A derived system declares its fields in \texttt{register\_nodal\_fields}
 and names its unknown there with
-\texttt{register\_solution(dofName, solution, increment, parts)}, which
+\texttt{register\_solution(dofName, solution, increment, parts, numDof = 1)}
+(the spatial dimension for momentum), which
 also declares the two-component integer field
 \texttt{<dofName>\_local\_ids} on the parts.
 \texttt{initialize\_linear\_system()} builds the \texttt{LinearSystem} with
 rows on every node of that field (\texttt{selectField}), so the rows are
-exactly the nodes on which the unknown lives, and its driver.
+exactly the nodes on which the unknown lives, \texttt{numDof} rows each,
+and its driver.  The set-up calls, \texttt{provide\_norm} and
+\texttt{dump\_timers} are virtual so that a container system forwards them
+to its members (Section~\ref{sec:momentum}).
 
 \subsection{Nonlinear iterations}
 
@@ -2513,9 +2784,10 @@ the gradient (Section~\ref{sec:heatgrad}).
 \subsection{Coupled systems}
 
 Systems are segregated, as in Mare-Nalu: one linear system per system,
-coupled by the realm's outer iterations.  A coupled set (low Mach:
-momentum, continuity, enthalpy) will be a container of such systems, each
-with its own linear system, driver and unknown.
+coupled by the realm's outer iterations.  A coupled set is a container of
+such systems, each with its own linear system, driver and unknown:
+\texttt{LowMachEquationSystem} holds momentum now and will hold continuity
+and enthalpy (Section~\ref{sec:momentum}).
 
 \subsection{Heat conduction}
 
@@ -2600,8 +2872,12 @@ timeDependent}.  Wall values are boundary data (Section~\ref{sec:bc}):
 filled at the start time and, for a time-dependent function, again before
 every step; the solution norm fills the exact solution at the step's
 time.  A new function is a struct, one branch in
-\texttt{fill\_nodal\_user\_function} and one pair in
-\texttt{is\_user\_function}.
+\texttt{with\_user\_function} (the one name-to-struct map, used by
+\texttt{fill\_nodal\_user\_function}, \texttt{user\_function\_is\_time\_dependent}
+and \texttt{user\_function\_num\_components}) and one pair in
+\texttt{is\_user\_function}.  The pairs are
+(\texttt{temperature}, \texttt{steady\_3d\_thermal}) and
+(\texttt{velocity}, \texttt{poiseuille\_pipe}).
 
 \subsection{Adding an equation system}
 
@@ -2617,9 +2893,10 @@ set-up order or the linear system changes.
 \subsection{From input to algorithm}
 
 \begin{enumerate}
-\item The parser takes the wall type from the keys of
-\texttt{wall\_user\_data}, as Mare-Nalu does; the value of
-\texttt{wall\_boundary\_condition} is only a name.
+\item The parser takes the kind from the entry's first key
+(\texttt{wall\_boundary\_condition} or \texttt{open\_boundary\_condition})
+and the heat wall type from the keys of \texttt{wall\_user\_data}, as
+Mare-Nalu does; the value of the first key is only a name.
 \item The realm resolves each target into its sideblocks
 (\texttt{setup\_parts}).
 \item Before populate, each system declares the fields of the type on the
@@ -2651,7 +2928,8 @@ derived system that overrides it calls the base).  The derived system
 never fills a boundary field itself.  Heat conduction registers
 \texttt{temperature\_bc} (value or function) and, for convection,
 \texttt{heat\_transfer\_coefficient} and
-\texttt{reference\_temperature}.
+\texttt{reference\_temperature}; momentum registers \texttt{velocity\_bc}
+(\texttt{ConstantBoundaryData} with one value per component).
 
 \subsection{Wall types}
 
@@ -2695,12 +2973,34 @@ value or the solution: the boundary closure of the nodal gradient takes
 types are what let one class read two fields (Section~\ref{sec:heatgrad});
 radiation and other heat-flux forms join \texttt{WALL\_HF}.
 
+\paragraph{Momentum walls.}  \texttt{wall\_user\_data: velocity} (or
+nothing, for no slip) gives \texttt{velocity\_bc} and the weak wall
+velocity (Section~\ref{sec:momentum}); the heat keys of the same wall
+still decide its heat type.
+
+\subsection{Open boundaries}
+
+\texttt{open\_boundary\_condition} is the second kind, following the wall
+path: \texttt{OpenBoundaryConditionOptions}, \texttt{openSideBlocks\_} in
+the realm, \texttt{register\_open\_bc\_fields} and
+\texttt{register\_open\_bc} in \texttt{EquationSystem} (empty defaults, so a
+system with nothing to do at an open boundary overrides nothing), and
+\texttt{AlgorithmType} \texttt{OPEN}.  Momentum assembles the projected
+viscous flux there; the pressure comes with continuity
+(Section~\ref{sec:momentum}).
+
+\subsection{Weak conditions only}
+
+MareX has no Dirichlet rows: walls, and later inflows, are imposed by
+penalty, so every row is a control-volume balance and the residual stays
+the true residual.  When advection is added the penalty is to be
+generalized with an advective (inflow) contribution.
+
 \subsection{Future conditions}
 
-A specified flux assembles only the right-hand side.  Open and symmetry
-conditions will be their own kinds: their own list of sideblocks in the
-realm, their own registration calls in the systems, and their own
-algorithm classes, following the wall path above.
+A specified flux assembles only the right-hand side.  Inflow and symmetry
+conditions will be their own kinds, following the open path above; the
+inflow velocity gets its own field (\texttt{velocity\_inflow\_bc}).
 
 \section{Initial Conditions and Material Properties}\label{sec:icprop}
 
@@ -2720,7 +3020,9 @@ equation system declared it; that is why these objects are built after
 the systems' fields, and before populate.
 \begin{itemize}
 \item \emph{Initial conditions:} one object per (field, value) of each
-\texttt{constant} entry, on its \texttt{target\_name} parts.
+\texttt{constant} entry, on its \texttt{target\_name} parts; a list of
+values sets one value per component (\texttt{field\_fill} with a
+component index), as does \texttt{ConstantBoundaryData}.
 \item \emph{Material properties:} one object per specification, on the
 \texttt{material\_properties} targets (the interior parts).
 \end{itemize}
@@ -2857,6 +3159,18 @@ $4.0\times10^{-8}$ of the exact steady solution, as in the unit test.
 The convergence tests \texttt{cvfemHCMMSConvTet4} and
 \texttt{cvfemHCMMSConvTet10} are described in
 Section~\ref{sec:mms}.
+
+\subsection{Exact-solution tests on one mesh}
+
+\texttt{cvfemPoiseuillePipeTet4} and \texttt{cvfemPoiseuillePipeTet10}
+(Section~\ref{sec:momentum}) use the same harness with one mesh each:
+\texttt{add\_mare\_convergence\_test} with the template
+\texttt{tests/integrated/cvfemPoiseuillePipe/cvfemPoiseuillePipe.i}, a
+minimum order of 0 (there is no pair to take an order from), on 1 and 2
+ranks against one \texttt{<name>.norms.gold} per element, relative
+$10^{-8}$; GMRES with Jacobi, \texttt{keep}.  The 2-rank norms match the
+gold to $8\times10^{-14}$ (Tet4) and $1.3\times10^{-12}$ (Tet10).  Outputs
+take the mesh's name, as in the MMS tests.
 
 \section{Manufactured-Solution Convergence}\label{sec:mms}
 
@@ -3121,6 +3435,9 @@ algorithm sees one face:element pair.
 \item Per-ip physics lives in header-only helpers; algorithms own the
 gather, geometry and \texttt{sum\_into}.  A fused algorithm is its own
 term and class, composed of helper calls.
+\item Boundary values are imposed weakly; there are no Dirichlet rows.
+\item A vector unknown is one block system (node-major dofs), not
+segregated components.
 \end{enumerate}
 
 \section{Open Items}\label{sec:open}
@@ -3129,8 +3446,8 @@ term and class, composed of helper calls.
 \item \textbf{GPU.}  Nothing has yet been compiled or run with CUDA or
 HIP (the Trilinos build is Kokkos Serial).  Needed: a CUDA/HIP build with
 STK debug checks; FE Tpetra device writes are unverified on a GPU.
-\item \textbf{Further boundary-condition kinds (inflow, open, symmetry).}
-Each kind gets its own options and parser
+\item \textbf{Further boundary-condition kinds (inflow, symmetry).}
+Each kind gets its own options and parser, as the open kind has
 (\texttt{InflowBoundaryConditionOptions}), its own sideblock list in the
 realm (\texttt{inflowSideBlocks\_}, resolved in \texttt{setup\_parts}),
 its own loops in \texttt{setup\_bc\_fields()} and \texttt{setup\_bc()},
@@ -3180,13 +3497,32 @@ only constant properties and initial conditions (other kinds are new
 \texttt{MaterialProperty} and \texttt{InitialCondition} classes, with a
 type key in the input); no restart; \texttt{output\_level} is read but
 not used.
-\item \textbf{Boundary conditions.}  Specified flux, open and symmetry
+\item \textbf{Boundary conditions.}  Specified flux, inflow and symmetry
 conditions (Section~\ref{sec:bc}).  A coverage check: every locally
 owned boundary face must belong to a boundary-condition sideblock; a
 face in none gives a wrong projected gradient at its nodes
 (Section~\ref{sec:heatgrad}).
-\item \textbf{Coupled systems.}  A container of segregated systems (low
-Mach) and transfers between realms (Section~\ref{sec:eqsys}).
+\item \textbf{Low Mach.}  \texttt{LowMachEquationSystem} holds momentum
+only.  Next: the mass flow at the SCS ips computed on the fly from lagged
+copies of the velocity and the projected pressure gradient, with pressure
+stabilization ($\dot m_j = \rho u_j - \tau(\partial p/\partial x_j - G_j
+p)$), so nothing is stored at integration points; then advection
+(\texttt{scalar\_advection\_ip} and its vector form), the momentum time
+term, continuity with the open-boundary pressure of
+Section~\ref{sec:momentum}, the advective penalty at walls and inflows,
+and enthalpy.  Transfers between realms (Section~\ref{sec:eqsys}).
+\item \textbf{Element matrices as views.}  The helpers index the flat
+element \texttt{lhs} and \texttt{rhs} by hand
+(\texttt{lhs[(il*nDim + i)*numRows + ic*nDim + j]}).  Views with fixed
+extents, unmanaged over the stack arrays or carved from the thread scratch
+like the coordinates, give \texttt{lhs(il, i, ic, j)} with the same layout,
+so \texttt{sum\_into} is unchanged; a separate step, with every gold
+unchanged.  Neither changes GPU memory: a Tet10 momentum matrix is
+$30\times30$ (7.2 KB) per thread either way; if a GPU run shows spills, one
+element per team or a row-chunked \texttt{sum\_into} is the remedy.
+\item \textbf{Pipe convergence.}  A refined series of pipe meshes (uniform
+refinement with the wall nodes projected) would give orders for momentum as
+the MMS tests do for heat conduction.
 \item \textbf{Quadratic elements.}  Tet10 tables (360 area weights) are
 local arrays in \texttt{KOKKOS\_FUNCTION}s; on a GPU they may want
 constant memory.  \texttt{grad\_op} fills every ip at once; evaluating
