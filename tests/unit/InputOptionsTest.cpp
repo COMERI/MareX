@@ -213,7 +213,7 @@ main()
           && mmsRealm.solutionNorm.dofUserFunctions.size() == 1
           && mmsRealm.solutionNorm.dofUserFunctions[0].first == "temperature"
           && mmsRealm.solutionNorm.dofUserFunctions[0].second == "steady_3d_thermal"
-          && mmsRealm.solutionNorm.fileName == "cube_tet4_8_perturbed.dat"
+          && mmsRealm.solutionNorm.fileName == "cvfemHCMMSConvergence.dat"
           && mmsRealm.solutionNorm.precision == 15,
         "solution norm");
 

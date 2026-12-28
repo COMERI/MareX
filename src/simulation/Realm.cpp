@@ -11,6 +11,7 @@
 #include "env/MareXEnv.h"
 #include "equation_system/HeatCondEquationSystem.h"
 #include "equation_system/LowMachEquationSystem.h"
+#include "equation_system/MomentumEquationSystem.h"
 #include "gradient/ComputeNodalVolumeDriver.h"
 #include "gradient/ComputeNodalVolumeScvElemAlg.h"
 #include "initial_condition/ConstantInitialCondition.h"
@@ -43,6 +44,10 @@ Realm::Realm(
     else if (system.type == "LowMachEOM") {
       systems_.push_back(
         std::make_unique<LowMachEquationSystem>(*this, system));
+    }
+    else if (system.type == "MomentumEOM") {
+      systems_.push_back(
+        std::make_unique<MomentumEquationSystem>(*this, system));
     }
     else {
       throw std::runtime_error("Realm: unknown equation system " + system.type);

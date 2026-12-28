@@ -70,7 +70,7 @@ realms:
 
     solution_norm:
       output_frequency: 1
-      file_name: cube_tet4_8_perturbed.dat
+      file_name: cvfemHCMMSConvergence.dat
       spacing: 22
       precision: 15
       target_name: block_1
@@ -78,7 +78,7 @@ realms:
        - [temperature, steady_3d_thermal]
 
     output:
-      output_data_base_name: cube_tet4_8_perturbed.e
+      output_data_base_name: cvfemHCMMSConvergence.e
       output_frequency: 1
       output_node_set: no
       output_variables:

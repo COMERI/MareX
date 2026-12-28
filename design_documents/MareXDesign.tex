@@ -1641,8 +1641,11 @@ Test & Preconditioner & Update \\
 Gauss--Seidel & \texttt{keep} \\
 \texttt{cvfemHCMMSConvTet4}, \texttt{Tet10} (steady) & MueLu &
 \texttt{keep} \\
-\texttt{cvfemPoiseuillePipeTet4}, \texttt{Tet10} (steady momentum) &
-Jacobi & \texttt{keep} \\
+\texttt{cvfemPoiseuillePipeSteadyStateTet4}, \texttt{Tet10} (steady
+momentum) & Jacobi & \texttt{keep} \\
+\texttt{cvfemPoiseuillePipeTransientTet4} (low Mach) & symmetric
+Gauss--Seidel (momentum), MueLu (continuity) & \texttt{reuse},
+\texttt{keep} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2116,8 +2119,8 @@ are separate helpers chosen by the algorithm at registration.
 \section{Momentum (Steady Stokes)}\label{sec:momentum}
 
 Momentum is the first block system and the start of the low-Mach
-equations.  It solves, at present without advection, time term or
-continuity,
+equations (Section~\ref{sec:lowmach}).  On its own (\texttt{MomentumEOM})
+it solves
 \[
 -\nabla\cdot\boldsymbol{\tau} = \mathbf{f},
 \qquad
@@ -2140,11 +2143,15 @@ container of the low-Mach systems; it holds a
 \texttt{MomentumEquationSystem} (named \texttt{MomentumEQS}) and forwards
 every realm call to it (field registration, linear-system set-up,
 algorithms, boundary data, connectivity, \texttt{solve\_and\_update}, norm
-and timers).  Continuity and enthalpy join it as further members, each with
-its own linear system.  \texttt{MomentumEquationSystem}:
+and timers).  It also holds a \texttt{ContinuityEquationSystem}
+(Section~\ref{sec:lowmach}); enthalpy joins later, each with its own
+linear system.  The input type \texttt{MomentumEOM} builds a
+\texttt{MomentumEquationSystem} on its own, with no continuity (steady
+Stokes).  \texttt{MomentumEquationSystem}:
 \begin{itemize}
-\item \emph{Terms:} \texttt{pde\_contributions: velocity}, each
-\texttt{diffusion} or \texttt{body\_force}; \texttt{body\_force} needs
+\item \emph{Terms:} \texttt{pde\_contributions: velocity}, here
+\texttt{diffusion} or \texttt{body\_force} (the low-Mach terms are in
+Section~\ref{sec:lowmach}); \texttt{body\_force} needs
 \texttt{source\_term\_parameters: velocity} with three values.
 \item \emph{Fields:} \texttt{velocity} (two states, vector),
 \texttt{uTmp} (the increment), \texttt{viscosity} on the interior parts;
@@ -2246,15 +2253,17 @@ $\partial\mathbf{u}_t/\partial n$, which is zero only for fully developed
 flow; for the vortical flows that usually leave a domain the projection
 lets it leave rather than imposing that it vanish.
 
-\paragraph{Pressure (with continuity).}  The open flux will be
+\paragraph{Pressure (with continuity).}  The open flux is
 $\dot m\,u_i + p_{\mathrm{bip}}A_i$, with $\dot m$ the continuity mass flow
 (pressure stabilization included) and $p_{\mathrm{bip}}$ computed at the
-face ip: the specified pressure (static) where the flow leaves, and the
-specified pressure taken as a total pressure,
-$p_{\mathrm{bc}} - \frac{1}{2}\rho|\mathbf{u}|^2$, where it enters.
-Continuity's open flux uses the same $p_{\mathrm{bip}}$.  The input already
-reads \texttt{open\_user\_data: pressure} and \texttt{velocity}; neither is
-used yet.
+face ip.  By default the specified pressure is static,
+$p_{\mathrm{bip}} = p_{\mathrm{bc}}$.  With
+\texttt{open\_user\_data: use\_total\_pressure: yes} it is a total pressure
+where the flow enters, $p_{\mathrm{bip}} = p_{\mathrm{bc}} -
+\frac{1}{2}\rho|\mathbf{u}|^2$ (a nodal factor
+\texttt{open\_total\_pressure\_factor}, 0 or 1 per open part).  Continuity's
+open flux and the open closure of $G_jp$ use the same $p_{\mathrm{bip}}$
+(one helper, \texttt{open\_pressure\_bip}).
 
 \paragraph{Mare-Nalu's open kernel.}
 \texttt{MomentumOpenAdvDiffElemKernel} forms the dilatation term as
@@ -2317,6 +2326,178 @@ cancels the discretization error.
 MueLu (Section~\ref{sec:linsolver}) needs 8 and 28 iterations; Tet10 on 1
 and 2 ranks takes 27.7 and 11.8 s against Jacobi's 32.7 and 17.8 s.  The
 tests keep Jacobi, which does not depend on the partition.
+
+\section{Low-Mach Flow}\label{sec:lowmach}
+
+\texttt{LowMachEOM} solves, for constant density at present,
+\[
+\frac{\partial \rho u_i}{\partial t}
+ + \frac{\partial \rho u_j u_i}{\partial x_j}
+ + \frac{\partial p}{\partial x_i}
+ - \frac{\partial \tau_{ij}}{\partial x_j} = 0,
+\qquad
+\frac{\partial \rho u_j}{\partial x_j} = 0,
+\]
+as two segregated systems, momentum (the $3\times3$ block system of
+Section~\ref{sec:momentum}) and continuity (a scalar system for the
+pressure increment), coupled by an approximate projection.  Everything runs
+on the device; nothing is stored at integration points.
+
+\subsection{Systems and terms}
+
+\texttt{LowMachEquationSystem} owns a \texttt{MomentumEquationSystem} and a
+\texttt{ContinuityEquationSystem}; continuity is always present, and a
+momentum-only solve is the separate input type \texttt{MomentumEOM}.
+\begin{itemize}
+\item \emph{Momentum terms} (\texttt{pde\_contributions: velocity}):
+\texttt{time}, \texttt{lumped\_time}, \texttt{advection},
+\texttt{diffusion}, \texttt{body\_force}, and the fused
+\texttt{time\_advection\_diffusion} and
+\texttt{lumped\_time\_advection\_diffusion}.  A fused term counts as each
+of its terms and each term appears at most once.
+\item \emph{Continuity terms} (\texttt{pde\_contributions: pressure}):
+\texttt{advection}.  Continuity requires MueLu (the constructor throws
+otherwise).
+\item \emph{Fields:} \texttt{density}, \texttt{velocity\_lagged} and
+\texttt{open\_velocity\_bc} (momentum); \texttt{pressure}, \texttt{pTmp},
+\texttt{dpdx}, \texttt{dpdx\_lagged}, and on open sideblocks
+\texttt{pressure\_bc} and \texttt{open\_total\_pressure\_factor}
+(continuity).
+\end{itemize}
+The pressure acts on momentum only through the advection flux and the wall
+pressure term, so a low-Mach momentum system needs an advection term.
+
+\subsection{Mass flow on the fly}
+
+At an SCS integration point the mass flux is
+\[
+\dot m_j = \rho u_j - \tau\left(\frac{\partial p}{\partial x_j} - G_j p\right),
+\qquad \dot m = \dot m_j A_j,\qquad \tau = \Delta t,
+\]
+with $\rho$, $u$ and $G p$ interpolated from the nodes and $\partial
+p/\partial x_j$ the element gradient at the point (helper
+\texttt{mass\_flux\_ip}).  The pressure-stabilization term vanishes for a
+linear pressure, which the lumped $G p$ reproduces exactly.  Continuity
+evaluates it from the current $u$, $G p$ and $p$.  Momentum evaluates it
+from the lagged velocity and lagged $G p$ with the current pressure, which
+is the mass flow continuity satisfied in the previous iteration: lagged
+copies of two nodal fields replace the stored integration-point mass flow
+and the algorithms that compute it in Mare-Nalu.
+
+\subsection{Continuity}
+
+\texttt{AssembleContinuityScsElemAlg} assembles $\nabla\cdot(\rho
+\mathbf{u}) = 0$ in residual form divided by $\tau$: each interface adds
+$-\dot m/\tau$ to the right-hand side and $-\partial N_c/\partial x_j A_j$ to
+the matrix, a Laplacian that does not depend on $\tau$ and is constant on a
+fixed mesh (MueLu \texttt{keep}).  Walls carry no mass flow.
+\texttt{AssembleContinuityScsOpenAlg} imposes the open pressure weakly with
+a penalty,
+\[
+\dot m = \dot m_j A_j + \tau\,\lambda\,|\mathbf{A}|\,(p_{\mathrm{ip}} -
+p_{\mathrm{open}}),\qquad
+\lambda = \frac{2}{L},\quad \frac{1}{L} = \sum_{\mathrm{face\ nodes}}
+\frac{\partial N_c}{\partial x_j}\frac{A_j}{|\mathbf{A}|},
+\]
+on the face:element pair, with $p_{\mathrm{open}}$ from
+\texttt{open\_pressure\_bip}: the specified static pressure, or with
+\texttt{use\_total\_pressure: yes} the total pressure
+$p_{\mathrm{bc}} - \frac{1}{2}\rho|\mathbf{u}|^2$ where the flow enters.
+
+\subsection{Projected pressure gradient}
+
+$G p$ (\texttt{dpdx}) is the lumped $L_2$ projection of the pressure
+gradient: the interior SCS integral of $p A_j$, closed on walls with the
+pressure itself (\texttt{ComputeNodalGradScalarScsBoundaryAlg}) and on open
+boundaries with $p_{\mathrm{open}}$
+(\texttt{ComputeNodalGradPressureScsOpenAlg}), divided by the dual volume.
+It is exact for a linear pressure.  It is not design order for Tet10; a
+consistent-mass projection (a linear solve) is an open item.
+
+\subsection{Momentum advection and pressure}
+
+\texttt{momentum\_advection\_ip} adds the flux $\dot m\,u_i + p\,A_i$ with
+central $u_i$ at the ip; the Jacobian is $\dot m N_c$ ($\dot m$ held
+fixed) and the pressure is explicit.  The flux is conservative: summed over
+a control volume it telescopes, and the advection term vanishes where
+$\dot m$ satisfies continuity and $u$ does not change along the flow.
+\begin{itemize}
+\item \emph{Walls} (\texttt{AssembleMomentumPressureScsWallAlg}, face
+only, right-hand side only): $p\,A_i$ closes the pressure surface integral.
+\item \emph{Open} (\texttt{AssembleMomentumAdvectionScsOpenAlg}): the
+open mass flow of continuity, penalty included.  Leaving, the boundary
+velocity is advected (implicit); entering, the normal velocity is $\dot
+m/(\rho|\mathbf{A}|)$ and the tangential part comes from
+\texttt{open\_velocity\_bc}.  The pressure term uses $p_{\mathrm{open}}$.
+\end{itemize}
+There is no upwinding: stabilization will be residual based (NSO).  The
+central scheme is not diagonally dominant at large cell P\'eclet numbers,
+so the time term must dominate during a start-up (below).
+
+\subsection{Time term and fused algorithm}
+
+\texttt{AssembleMomentumTimeScvElemAlg} adds $\rho V (u_i - u_i^n)/\Delta t$
+(backward Euler, helper \texttt{momentum\_time\_ip}), lumped (shifted shape
+functions) or consistent.  \texttt{AssembleMomentumTimeAdvDiffElemAlg}
+(terms \texttt{time\_advection\_diffusion} and
+\texttt{lumped\_time\_advection\_diffusion}) does one gather, the SCS loop
+(mass flow, advection, diffusion) and the SCV loop (time), and one
+\texttt{sum\_into}; it matches the separate algorithms to $10^{-15}$.
+
+\subsection{Iteration}
+
+At initialization $G p$ is computed and the lagged fields copied.  Each
+nonlinear iteration solves momentum, then continuity, then copies the
+lagged fields, recomputes $G p$ and projects the velocity,
+\[
+u_i \leftarrow u_i - \frac{\tau}{\rho}\left(G_i p - G_i p^{\mathrm{lagged}}\right),
+\]
+(\texttt{project\_nodal\_velocity}, in the momentum system); the loop and
+its convergence test are in Section~\ref{sec:eqsys}.
+
+\subsection{Verification: pipe start-up}
+
+\texttt{cvfemPoiseuillePipeTransient} starts the pipe of
+Section~\ref{sec:momentum} from rest, driven by open pressures of 40 and 0
+with no body force.
+\begin{itemize}
+\item \emph{Steady state.}  With static open pressures, runs at
+$\Delta t = 10^{-4}$ and $2\times10^{-4}$ reach a steady state by
+$t \approx 0.25$ with $\partial p/\partial z = -200$ along the whole pipe,
+a centreline velocity of 5.05 and norms $L_\infty$ 0.0965, $L_1$ 0.0407,
+$L_2$ 0.0396 ($\Delta t = 2\times10^{-4}$) against the steady Stokes case's
+0.0933, 0.0395, 0.0384.  The two steady solutions differ by 0.11\% RMS
+(0.8\% at most, at the inlet): the discrete equations differ by the central
+advection residual on unstructured tets, the pressure stabilization (which
+depends on $\tau = \Delta t$) and the inflow treatment, all of which vanish
+with $h$.
+\item \emph{Total pressure.}  With \texttt{use\_total\_pressure} the inlet
+draws from a reservoir at rest: the inflow is pushed toward a plug and the
+profile develops downstream, giving $\partial p/\partial z = -174$ and a
+centreline velocity of 4.39.  The momentum budget closes (friction 34.8
+plus an entrance loss of about $2.25\cdot\frac{1}{2}\rho\bar u^2 \approx
+5.4$ against the applied 40), so the solution is right for that boundary
+condition; static pressure is the default, as in Mare-Nalu.
+\item \emph{Mare-Nalu.}  On Mare-Nalu's faceted copy of the mesh, MareX
+gives a centreline velocity of 4.992 against Mare-Nalu's 4.948, an RMS
+difference of 0.043 in velocity; the remaining difference is the
+discretization (Mare-Nalu blends in upwinding and runs at its own
+$\Delta t$).  Both codes decay at the slowest viscous mode,
+$j_{01}^2\nu/R^2 \approx 58\ \mathrm{s}^{-1}$, to the same round-off
+floors: at $t = 0.8$ the RMS momentum residual is $1.0\times10^{-20}$
+(Mare-Nalu, which divides by $\sqrt{N}$ rather than $\sqrt{3N}$:
+$2.1\times10^{-20}$) and the continuity residual $1.4\times10^{-17}$
+($1.2\times10^{-17}$).
+\item \emph{Time step.}  From rest, the open penalty gives a first-step
+face velocity of about $\tau\lambda\,\Delta p$, 23 at $\Delta t = 4.6\times
+10^{-4}$ (cell P\'eclet about 37), where the momentum solve fails;
+$10^{-4}$ and $2\times10^{-4}$ start cleanly.  Mare-Nalu starts at
+$10^{-4}$ and grows the step to a Courant number of 2.  With the matrix
+changing every step, momentum needs \texttt{reuse}: a kept SGS took 200
+iterations per solve at $2\times10^{-4}$, a recomputed one 6.
+\item \emph{Tet10.}  The Tet10 start-up is not registered: its momentum
+solve does not converge (consistent mass with central advection).
+\end{itemize}
 
 \section{Application}\label{sec:app}
 
@@ -2474,8 +2655,8 @@ only), \texttt{equation\_systems}$\ast$, \texttt{initial\_conditions},
 \texttt{max\_iterations} (1; the realm's outer iterations),
 \texttt{solver\_system\_specification}$\ast$ (dof to solver name),
 \texttt{systems}$\ast$ (list) \\
-\texttt{systems} entry & \texttt{HeatConduction:} or
-\texttt{LowMachEOM:} \texttt{name}$\ast$,
+\texttt{systems} entry & \texttt{HeatConduction:},
+\texttt{LowMachEOM:} or \texttt{MomentumEOM:} \texttt{name}$\ast$,
 \texttt{max\_iterations} (1), \texttt{convergence\_tolerance}
 ($10^{-5}$) \\
 \texttt{initial\_conditions} (list) & \texttt{constant}$\ast$ (its name),
@@ -2522,8 +2703,9 @@ only), \texttt{realms}$\ast$ \\
 
 The regression inputs (\texttt{tests/integrated/cvfemHC/cvfemHC.i} and its
 lumped twin) use every block and are the reference examples;
-\texttt{cvfemPoiseuillePipe.i} is the momentum example (vector initial
-condition, body force, wall velocity, open boundaries).  A new
+\texttt{cvfemPoiseuillePipeSteadyState.i} is the momentum example (vector
+initial condition, body force, wall velocity, open boundaries) and
+\texttt{cvfemPoiseuillePipeTransient.i} the low-Mach example.  A new
 capability extends the schema in the same way: a new key is added to its
 block's allowed list, and a Mare-Nalu key that is not implemented yet is
 accepted only with the value that matches the implemented behaviour.
@@ -2755,9 +2937,9 @@ to its members (Section~\ref{sec:momentum}).
 \begin{lstlisting}
 for k < max_iterations:
   driver.execute()                 // zero, assemble, load_complete
-  |R| = norm2(rhs)                 // owned rows, device reduction
+  |R| = norm2(rhs)/sqrt(rows)      // RMS over global rows
   if k == 0: firstResidualNorm = |R|
-  if k > 0 and |R| < convergence_tolerance: break
+  if k > 0 and |R| < convergence_tolerance: break   // no solve
   x = 0
   linsolver.solve(linsys, x, its)  // preconditioner kept, reused or rebuilt
   linsys.copy_tpetra_to_stk(x, increment)
@@ -2765,9 +2947,19 @@ for k < max_iterations:
   post_update()                    // virtual, empty in the base
 \end{lstlisting}
 Each iteration logs $|R|$ and the linear iterations (and whether the
-linear solve converged).  The first iteration always solves, so every
-step is corrected against the true residual; the convergence tolerance is
-on the absolute norm and only stops further iterations.  The linear
+linear solve converged).  $|R|$ is the RMS residual, the 2-norm divided by
+the square root of the global number of rows ($N\,n_{\mathrm{dof}}$), so
+a tolerance means the same on every mesh and for scalar and vector
+systems.  The first iteration always solves, so every step is corrected
+against the true residual; the convergence tolerance is on the absolute
+RMS norm and only stops further iterations.  Convergence is judged on the
+residual at the updated solution: the assembly at the top of iteration
+$k>0$ measures it, and a converged system skips its solve, so stopping
+costs one assembly.  Mare-Nalu always solves and judges convergence on the
+residual it computed before that solve, so its decision lags one iteration
+and costs an extra solve; it also divides every system by
+$\sqrt{N_{\mathrm{nodes}}}$, which leaves a vector system's norm
+$\sqrt{n_{\mathrm{dof}}}$ above its RMS.  The linear
 tolerance is relative to the initial linear residual.  Because the
 right-hand side is the true residual (Section~\ref{sec:linsys}), an
 inexact linear solve slows convergence but does not change the converged
@@ -2786,8 +2978,25 @@ the gradient (Section~\ref{sec:heatgrad}).
 Systems are segregated, as in Mare-Nalu: one linear system per system,
 coupled by the realm's outer iterations.  A coupled set is a container of
 such systems, each with its own linear system, driver and unknown:
-\texttt{LowMachEquationSystem} holds momentum now and will hold continuity
-and enthalpy (Section~\ref{sec:momentum}).
+\texttt{LowMachEquationSystem} holds momentum and continuity, and will hold
+enthalpy (Section~\ref{sec:momentum}).  Each system exposes one nonlinear
+iteration, \texttt{assemble\_and\_solve(k)}, which returns false when the
+system has converged at iteration $k>0$ and skipped its solve; the base
+\texttt{solve\_and\_update} loops over it.  The low-Mach loop is
+\begin{lstlisting}
+for k < max_iterations:
+  momentumSolved = momentum.assemble_and_solve(k)
+  continuitySolved = continuity.assemble_and_solve(k)
+  if !momentumSolved and !continuitySolved: break
+  copy_lagged()                        // u, G p of this iteration
+  continuity.compute_projected_nodal_gradient()
+  momentum.project_nodal_velocity()    // u -= tau/rho (G p - G p_lagged)
+\end{lstlisting}
+A system that has converged at the current coupled state skips its solve
+while the other solves; the projection then moves the state and the next
+iteration checks both again.  The step ends when both have converged at
+the same state, without a further projection, or after
+\texttt{max\_iterations}.
 
 \subsection{Heat conduction}
 
@@ -3121,7 +3330,7 @@ Tet10 vertex and edge volume fractions \\
 \begin{lstlisting}
 Mean System Norm: <norm> <step> <time>
 \end{lstlisting}
-the mean over the realm's equation systems of the first nonlinear
+the mean over the realm's equation systems of the first nonlinear (RMS)
 residual norm of the step.  \texttt{tests/integrated/pass\_fail.sh} runs
 \texttt{mare}, extracts the norms into \texttt{<name>.norm}, and compares
 every step with the gold file to an absolute tolerance, as in Mare-Nalu;
@@ -3162,15 +3371,35 @@ Section~\ref{sec:mms}.
 
 \subsection{Exact-solution tests on one mesh}
 
-\texttt{cvfemPoiseuillePipeTet4} and \texttt{cvfemPoiseuillePipeTet10}
-(Section~\ref{sec:momentum}) use the same harness with one mesh each:
+\texttt{cvfemPoiseuillePipeSteadyStateTet4} and
+\texttt{cvfemPoiseuillePipeSteadyStateTet10} (Section~\ref{sec:momentum};
+system \texttt{MomentumEOM}) use the same harness with one mesh each:
 \texttt{add\_mare\_convergence\_test} with the template
-\texttt{tests/integrated/cvfemPoiseuillePipe/cvfemPoiseuillePipe.i}, a
+\texttt{tests/integrated/cvfemPoiseuillePipeSteadyState/cvfemPoiseuillePipeSteadyState.i}, a
 minimum order of 0 (there is no pair to take an order from), on 1 and 2
 ranks against one \texttt{<name>.norms.gold} per element, relative
 $10^{-8}$; GMRES with Jacobi, \texttt{keep}.  The 2-rank norms match the
-gold to $8\times10^{-14}$ (Tet4) and $1.3\times10^{-12}$ (Tet10).  Outputs
-take the mesh's name, as in the MMS tests.
+gold to $8\times10^{-14}$ (Tet4) and $1.3\times10^{-12}$ (Tet10).  Each run's
+input, log, norm file and output take the test's name
+(\texttt{cvfemPoiseuillePipeSteadyStateTet4.i}, \texttt{.log},
+\texttt{.dat}, \texttt{.e}), as in the MMS tests.
+
+\texttt{cvfemPoiseuillePipeTransientTet4} (template
+\texttt{tests/integrated/cvfemPoiseuillePipeTransient/cvfemPoiseuillePipeTransient.i},
+system \texttt{LowMachEOM}) starts the pipe from rest, driven by the open
+pressures (40 and 0) with no body force: momentum
+\texttt{lumped\_time\_advection\_diffusion}, continuity \texttt{advection},
+20 steps of $\Delta t = 10^{-4}$, two nonlinear iterations per step
+(\texttt{convergence\_tolerance} $10^{-10}$, so the second one solves).
+It is a regression test (the norms measure the distance from the steady
+profile), on 1 and 2 ranks against one gold, relative $10^{-8}$.  The
+solvers are Mare-Nalu's for this case: momentum GMRES with symmetric
+Gauss--Seidel (\texttt{reuse}: the matrix changes with the mass flow every
+step), tolerance $10^{-5}$, 50 iterations, Krylov space 50; continuity
+GMRES with MueLu (\texttt{keep}: the matrix is constant), tolerance
+$10^{-5}$, 100 iterations, Krylov space 100.  The 2-rank norms match the
+gold to $8\times10^{-10}$ relative.  The
+Tet10 case is not registered yet: its momentum solve does not converge.
 
 \section{Manufactured-Solution Convergence}\label{sec:mms}
 
@@ -3212,7 +3441,14 @@ element would invert).
 refining the previous by 2, writes the orders of the nodal $L_\infty$,
 $L_1$ and $L_2$ to \texttt{<name>.order}, and fails if a norm differs from
 \texttt{<name>.norms.gold} by more than a relative tolerance ($10^{-8}$) or
-an order on the finest pair is below a minimum; the tests are registered by
+an order on the finest pair is below a minimum.  For each mesh the script
+sets the template's mesh, and the run's input, log, norm file
+(\texttt{file\_name}) and output (\texttt{output\_data\_base\_name}) take the
+test's name: \texttt{<name>} for one mesh, \texttt{<name>\_<k>}
+($k = 1, 2, \ldots$ from the coarsest) for several; the norm table keeps
+the mesh name.  A template's own \texttt{file\_name} and
+\texttt{output\_data\_base\_name} carry the template's name, as every
+regression input does.  The tests are registered by
 \texttt{add\_mare\_convergence\_test} on 4 ranks and solve with GMRES
 and MueLu (\texttt{tests/xml/muelu.xml}, \texttt{keep}; one solve, so
 only the first build counts):
@@ -3502,15 +3738,19 @@ conditions (Section~\ref{sec:bc}).  A coverage check: every locally
 owned boundary face must belong to a boundary-condition sideblock; a
 face in none gives a wrong projected gradient at its nodes
 (Section~\ref{sec:heatgrad}).
-\item \textbf{Low Mach.}  \texttt{LowMachEquationSystem} holds momentum
-only.  Next: the mass flow at the SCS ips computed on the fly from lagged
-copies of the velocity and the projected pressure gradient, with pressure
-stabilization ($\dot m_j = \rho u_j - \tau(\partial p/\partial x_j - G_j
-p)$), so nothing is stored at integration points; then advection
-(\texttt{scalar\_advection\_ip} and its vector form), the momentum time
-term, continuity with the open-boundary pressure of
-Section~\ref{sec:momentum}, the advective penalty at walls and inflows,
-and enthalpy.  Transfers between realms (Section~\ref{sec:eqsys}).
+\item \textbf{Low Mach} (Section~\ref{sec:lowmach}).  The objective is a
+design-order scheme: three-point BDF2 (a third state, $\gamma$ coefficients
+in the time helpers, backward Euler on the first step, $\tau =
+\Delta t/\gamma_1$); a $\partial\rho/\partial t$ term in continuity
+(right-hand side only); a design-order $G p$ by a consistent-mass
+projection (a linear solve), then the Tet10 start-up.  Next project:
+Courant and P\'eclet post-processing (Courant for a later adaptive time
+step, P\'eclet reported) with a mass-balance report; variable $\Delta t$
+needs the algorithms to read it at execution.  Residual-based
+stabilization (NSO), no upwinding.  A separate pressure term, or an input
+check, so that momentum without advection still sees the pressure.  The
+advective penalty at walls and inflows, an inflow condition, enthalpy, and
+transfers between realms (Section~\ref{sec:eqsys}).
 \item \textbf{Element matrices as views.}  The helpers index the flat
 element \texttt{lhs} and \texttt{rhs} by hand
 (\texttt{lhs[(il*nDim + i)*numRows + ic*nDim + j]}).  Views with fixed

@@ -8,8 +8,10 @@
 
 # Runs MareX on a series of meshes, each refining the previous one by 2,
 # and reports the order of convergence of the solution norms (Loo, L1, L2).
-# For each mesh the template input gets its mesh, norm file and output names;
-# the last line of the norm file gives the error norms. The test fails if a
+# For each mesh the template input gets its mesh, and the run's input, log,
+# norm file and output take the test's name: <name> for one mesh, <name>_<k>
+# (k = 1, 2, ... from the coarsest) for several. The last line of the norm
+# file gives the error norms. The test fails if a
 # norm differs from the gold file by more than the relative tolerance, or if
 # an order on the finest pair is below the minimum. The run's norms are kept
 # in <name>.norms and the orders in <name>.order: copy <name>.norms over the
@@ -30,19 +32,26 @@ minOrder=$9
 shift 9
 
 : > "$name.norms"
+k=0
 for mesh in "$@"; do
+  k=$((k + 1))
+  if [ $# -eq 1 ]; then
+    run=$name
+  else
+    run=${name}_$k
+  fi
   sed -e "s|^\( *mesh:\).*|\1 mesh/$mesh.exo|" \
-      -e "s|^\( *file_name:\).*|\1 $mesh.dat|" \
-      -e "s|^\( *output_data_base_name:\).*|\1 $mesh.e|" \
-      "$template" > "$mesh.i"
-  "$mpiexec" "$npFlag" "$np" "$mare" -i "$mesh.i" -o "$mesh.log"
+      -e "s|^\( *file_name:\).*|\1 $run.dat|" \
+      -e "s|^\( *output_data_base_name:\).*|\1 $run.e|" \
+      "$template" > "$run.i"
+  "$mpiexec" "$npFlag" "$np" "$mare" -i "$run.i" -o "$run.log"
   status=$?
   if [ $status -ne 0 ]; then
     echo "FAIL: mare exited with status $status on $mesh"
     exit 1
   fi
   # mesh, node count, Loo, L1, L2
-  tail -n 1 "$mesh.dat" | awk -v m="$mesh" '{print m, $4, $5, $6, $7}' >> "$name.norms"
+  tail -n 1 "$run.dat" | awk -v m="$mesh" '{print m, $4, $5, $6, $7}' >> "$name.norms"
 done
 
 awk -v tol="$tol" -v minOrder="$minOrder" -v orderFile="$name.order" '

@@ -23,6 +23,7 @@
 
 #include <stk_util/parallel/ParallelReduce.hpp>
 
+#include <cmath>
 #include <iomanip>
 #include <ostream>
 #include <utility>
@@ -168,54 +169,64 @@ EquationSystem::report_preconditioner_update(std::ostream& log) const
 void
 EquationSystem::solve_and_update()
 {
-  std::ostream& log = MareXEnv::self().marexOutputP0();
-
-  LinearSystem::MultiVector x(linsys_->owned_map(), 1);
-
   for (int k = 0; k < options_.maxIterations; ++k) {
-
-    // Assemble the residual at the current solution.
-    Kokkos::Timer timer;
-    driver_->execute();
-    timeAssemble_ += timer.seconds();
-
-    Teuchos::Array<double> residualNorm(1);
-    linsys_->rhs()->norm2(residualNorm());
-
-    if (k == 0) {
-      firstResidualNorm_ = residualNorm[0];
-    }
-
-    // Converged: no further iterations. The first iteration always solves, so
-    // every step updates against the true residual.
-    if (k > 0 && residualNorm[0] < options_.convergenceTolerance) {
-      log << "  " << name() << " iteration " << k + 1 << ": |R| "
-          << std::scientific << std::setprecision(4) << residualNorm[0]
-          << ", converged" << std::endl;
+    if (!assemble_and_solve(k)) {
       break;
     }
+  }
+}
 
-    // Solve for the increment, starting from zero.
-    x.putScalar(0.0);
-    int numIterations = 0;
-    timer.reset();
-    const bool converged =
-      linsolver_->solve(*linsys_, x, numIterations);
-    Kokkos::fence();
-    timeSolve_ += timer.seconds();
+bool
+EquationSystem::assemble_and_solve(const int k)
+{
+  std::ostream& log = MareXEnv::self().marexOutputP0();
 
+  // Assemble the residual at the current solution.
+  Kokkos::Timer timer;
+  driver_->execute();
+  timeAssemble_ += timer.seconds();
+
+  // RMS residual: the 2-norm divided by the square root of the global rows.
+  Teuchos::Array<double> residualNorm(1);
+  linsys_->rhs()->norm2(residualNorm());
+  residualNorm[0] /= std::sqrt(
+    static_cast<double>(linsys_->owned_map()->getGlobalNumElements()));
+
+  if (k == 0) {
+    firstResidualNorm_ = residualNorm[0];
+  }
+
+  // Converged: no solve. The first iteration always solves, so every step
+  // updates against the true residual.
+  if (k > 0 && residualNorm[0] < options_.convergenceTolerance) {
     log << "  " << name() << " iteration " << k + 1 << ": |R| "
         << std::scientific << std::setprecision(4) << residualNorm[0]
-        << ", linear its " << numIterations
-        << (converged ? "" : " (linear solve not converged)") << std::endl;
-
-    // solution += increment, on the device.
-    linsys_->copy_tpetra_to_stk(x, *increment_);
-    stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
-      1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
-
-    post_update();
+        << ", converged" << std::endl;
+    return false;
   }
+
+  // Solve for the increment, starting from zero.
+  LinearSystem::MultiVector x(linsys_->owned_map(), 1);
+  int numIterations = 0;
+  timer.reset();
+  const bool converged =
+    linsolver_->solve(*linsys_, x, numIterations);
+  Kokkos::fence();
+  timeSolve_ += timer.seconds();
+
+  log << "  " << name() << " iteration " << k + 1 << ": |R| "
+      << std::scientific << std::setprecision(4) << residualNorm[0]
+      << ", linear its " << numIterations
+      << (converged ? "" : " (linear solve not converged)") << std::endl;
+
+  // solution += increment, on the device.
+  linsys_->copy_tpetra_to_stk(x, *increment_);
+  stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
+    1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
+
+  post_update();
+
+  return true;
 }
 
 void

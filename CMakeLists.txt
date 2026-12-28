@@ -78,6 +78,7 @@ set(APP_SOURCES
     src/simulation/Simulation.cpp
     src/simulation/TimeIntegrator.cpp
     src/equation_system/EquationSystem.cpp
+    src/equation_system/ContinuityEquationSystem.cpp
     src/equation_system/HeatCondEquationSystem.cpp
     src/equation_system/LowMachEquationSystem.cpp
     src/equation_system/MomentumEquationSystem.cpp
@@ -88,6 +89,7 @@ set(APP_SOURCES
     src/gradient/ComputeNodalVolumeScvElemAlg.cpp
     src/gradient/ComputeNodalGradScalarScsElemAlg.cpp
     src/gradient/ComputeNodalGradScalarScsBoundaryAlg.cpp
+    src/gradient/ComputeNodalGradPressureScsOpenAlg.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsElemAlg.cpp
     src/diffusion/AssembleDiffusionScsPenaltyWallAlg.cpp
@@ -95,7 +97,14 @@ set(APP_SOURCES
     src/diffusion/AssembleMomentumDiffusionScsOpenAlg.cpp
     src/diffusion/AssembleConvectionScsWallAlg.cpp
     src/time/AssembleHeatCondTimeScvElemAlg.cpp
+    src/time/AssembleMomentumTimeScvElemAlg.cpp
+    src/continuity/AssembleContinuityScsElemAlg.cpp
+    src/continuity/AssembleContinuityScsOpenAlg.cpp
+    src/advection/AssembleMomentumAdvectionScsElemAlg.cpp
+    src/advection/AssembleMomentumAdvectionScsOpenAlg.cpp
+    src/advection/AssembleMomentumPressureScsWallAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
+    src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
     src/source/AssembleMomentumBodyForceScvElemAlg.cpp
     src/user_function/NodalUserFunction.cpp
@@ -348,7 +357,11 @@ add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
 
 # steady Poiseuille pipe flow against the exact profile on one mesh: no
 # order check
-add_mare_convergence_test(cvfemPoiseuillePipeTet4 cvfemPoiseuillePipe 1 1.0e-8 0 3d_tet4_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeTet4 cvfemPoiseuillePipe 2 1.0e-8 0 3d_tet4_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeTet10 cvfemPoiseuillePipe 1 1.0e-8 0 3d_tet10_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeTet10 cvfemPoiseuillePipe 2 1.0e-8 0 3d_tet10_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet10_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet10_pipe)
+# low-Mach pipe start-up from rest (pressure-driven, 20 steps) against the
+# Poiseuille profile on one mesh: regression only, no order check
+add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 1 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 2 1.0e-8 0 3d_tet4_pipe)

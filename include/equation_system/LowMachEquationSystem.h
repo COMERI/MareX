@@ -13,13 +13,14 @@
 #include <iosfwd>
 #include <memory>
 
-// The low-Mach equation set: a container of segregated systems, each with its
-// own linear system, solved in turn each nonlinear iteration. It holds no
-// linear system itself; the realm's calls are forwarded to its systems.
-// Momentum only for now; continuity follows.
+// The low-Mach equation set: a container of segregated systems (momentum and
+// continuity), each with its own linear system, solved in turn each nonlinear
+// iteration. It holds no linear system itself; the realm's calls are
+// forwarded to its systems.
 
 namespace mare{
 
+class ContinuityEquationSystem;
 class MomentumEquationSystem;
 
 class LowMachEquationSystem : public EquationSystem
@@ -66,7 +67,15 @@ public:
 
 private:
 
+  // velocity_lagged = velocity and dpdx_lagged = dpdx: the fields of the mass
+  // flow continuity last satisfied.
+  void copy_lagged();
+
   std::unique_ptr<MomentumEquationSystem> momentum_;
+
+  std::unique_ptr<ContinuityEquationSystem> continuity_;
+
+  bool isInit_ = true;
 };
 
 } // namespace mare
