@@ -18,7 +18,7 @@
 
 // The STK side of a realm: reads the mesh (RCB decomposition when run on more
 // than one rank), populates it after the fields are declared, and writes
-// nodal fields to an Exodus database.
+// nodal and element fields to an Exodus database.
 
 namespace mare{
 
@@ -39,7 +39,7 @@ public:
   // Reads the bulk data; no fields can be declared afterwards.
   void populate();
 
-  // Nodal fields by name; a missing field throws.
+  // Nodal or element fields by name; a missing field throws.
   void create_output(
     const std::string& fileName,
     const std::vector<std::string>& variables);

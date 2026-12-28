@@ -9,6 +9,7 @@
 #include "physics_helper/OpenPressureBip.h"
 
 #include "linear_system/LinearSystem.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -200,8 +201,8 @@ void assemble_open_momentum_advection(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // rho, u, lagged u, specified u, lagged G p, p and p_bc at the ip;
-        // dp/dx from the element.
+        // rho, u, lagged u, lagged rho u, specified u, lagged G p, p and p_bc at
+        // the ip; dp/dx from the element.
         double rhoBip = 0.0;
         double pBip = 0.0;
         double pBcBip = 0.0;
@@ -221,11 +222,9 @@ void assemble_open_momentum_advection(
             uBip[j] += r * faceVelocity[faceNode * nDim + j];
             uLaggedBip[j] += r * faceVelocityLagged[faceNode * nDim + j];
             uSpecBip[j] += r * faceVelocityBc[faceNode * nDim + j];
-            massFlux[j] += r * tau * faceGjpLagged[faceNode * nDim + j];
+            massFlux[j] += r * (faceDensity[faceNode] * faceVelocityLagged[faceNode * nDim + j]
+              + tau * faceGjpLagged[faceNode * nDim + j]);
           }
-        }
-        for (int j = 0; j < nDim; ++j) {
-          massFlux[j] += rhoBip * uLaggedBip[j];
         }
         for (int node = 0; node < nodesPerElement; ++node) {
           for (int j = 0; j < nDim; ++j) {
@@ -332,7 +331,7 @@ AssembleMomentumAdvectionScsOpenAlg(
   stk::mesh::Field<double>& pressureBc,
   stk::mesh::Field<double>& totalPressureFactor,
   stk::mesh::Field<double>& dpdxLagged,
-  const double tau,
+  const TimeState& timeState,
   const double penaltyFactor)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
@@ -344,7 +343,7 @@ AssembleMomentumAdvectionScsOpenAlg(
     pressureBc_(pressureBc),
     totalPressureFactor_(totalPressureFactor),
     dpdxLagged_(dpdxLagged),
-    tau_(tau),
+    timeState_(timeState),
     penaltyFactor_(penaltyFactor)
 {
   // nothing to do
@@ -423,7 +422,7 @@ AssembleMomentumAdvectionScsOpenAlg::execute_face_element(
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
-  const double tau = tau_;
+  const double tau = timeState_.timeStep;
   const double penaltyFactor = penaltyFactor_;
 
   // Get the face bucket IDs of the selected faces.

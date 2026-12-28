@@ -194,14 +194,14 @@ MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
     else if (term == "time" || term == "lumped_time") {
       driver_->add_algorithm<AssembleMomentumTimeScvElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *velocity_,
-        realm_.time_step(), term == "lumped_time");
+        realm_.time_state(), term == "lumped_time");
     }
     else if (term == "time_advection_diffusion"
              || term == "lumped_time_advection_diffusion") {
       driver_->add_algorithm<AssembleMomentumTimeAdvDiffElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *viscosity_,
         *velocity_, *velocityLagged_, realm_field(realm_, "pressure"),
-        realm_field(realm_, "dpdx_lagged"), realm_.time_step(),
+        realm_field(realm_, "dpdx_lagged"), realm_.time_state(),
         realm_.options().divUStressScaling,
         term == "lumped_time_advection_diffusion");
     }
@@ -209,7 +209,7 @@ MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       driver_->add_algorithm<AssembleMomentumAdvectionScsElemAlg>(
         INTERIOR, part, realm_.coordinates(), *density_, *velocity_,
         *velocityLagged_, realm_field(realm_, "pressure"),
-        realm_field(realm_, "dpdx_lagged"), realm_.time_step());
+        realm_field(realm_, "dpdx_lagged"), realm_.time_state());
     }
   }
 }
@@ -263,7 +263,7 @@ MomentumEquationSystem::register_open_bc(
       realm_field(realm_, "pressure_bc"),
       realm_field(realm_, "open_total_pressure_factor"),
       realm_field(realm_, "dpdx_lagged"),
-      realm_.time_step(), openPenaltyFactor);
+      realm_.time_state(), openPenaltyFactor);
   }
 }
 

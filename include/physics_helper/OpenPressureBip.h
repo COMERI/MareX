@@ -13,10 +13,10 @@
 namespace mare{
 
 // Static pressure at an open-boundary ip from the specified pressure pBc:
-// pBc, except where the flow enters (u_j A_j < 0) and pBc is a total pressure
-// (totalPressureFactor 1), where it is pBc - 1/2 rho |u|^2. The direction is
-// that of the ip velocity, so every algorithm that needs the open pressure
-// agrees on it.
+// pBc, except where fluid is entrained (u_j A_j < 0) and pBc is a total
+// pressure (totalPressureFactor 1), where it is pBc - 1/2 rho u_n^2, u_n the
+// normal component of the ip velocity. Every algorithm that needs the open
+// pressure calls this, so they agree on it.
 template <int nDim, typename AreaVec>
 KOKKOS_INLINE_FUNCTION
 double open_pressure_bip(
@@ -27,12 +27,14 @@ double open_pressure_bip(
   const AreaVec& area)
 {
   double uDotA = 0.0;
-  double uSq = 0.0;
+  double aSq = 0.0;
   for (int j = 0; j < nDim; ++j) {
     uDotA += u[j] * area[j];
-    uSq += u[j] * u[j];
+    aSq += area[j] * area[j];
   }
-  return uDotA < 0.0 ? pBc - totalPressureFactor * 0.5 * rho * uSq : pBc;
+  return uDotA < 0.0
+    ? pBc - totalPressureFactor * 0.5 * rho * uDotA * uDotA / aSq
+    : pBc;
 }
 
 } // namespace mare

@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Advection and pressure flux of momentum through an open boundary,
@@ -46,7 +48,7 @@ public:
     stk::mesh::Field<double>& pressureBc,
     stk::mesh::Field<double>& totalPressureFactor,
     stk::mesh::Field<double>& dpdxLagged,
-    const double tau,
+    const TimeState& timeState,
     const double penaltyFactor);
 
   ~AssembleMomentumAdvectionScsOpenAlg() = default;
@@ -79,7 +81,7 @@ private:
 
   stk::mesh::Field<double>& dpdxLagged_;
 
-  const double tau_;
+  const TimeState& timeState_;
 
   const double penaltyFactor_;
 };

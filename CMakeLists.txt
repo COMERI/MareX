@@ -108,6 +108,7 @@ set(APP_SOURCES
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
     src/source/AssembleMomentumBodyForceScvElemAlg.cpp
     src/user_function/NodalUserFunction.cpp
+    src/post_processing/ComputeCourantReynoldsScsElemAlg.cpp
     src/post_processing/SolutionNormPostProcessing.cpp
 )
 
@@ -357,11 +358,11 @@ add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
 
 # steady Poiseuille pipe flow against the exact profile on one mesh: no
 # order check
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet4_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet4_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet10_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet10_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet4 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 1 1.0e-8 0 3d_tet10_pipe_snapped)
+add_mare_convergence_test(cvfemPoiseuillePipeSteadyStateTet10 cvfemPoiseuillePipeSteadyState 2 1.0e-8 0 3d_tet10_pipe_snapped)
 # low-Mach pipe start-up from rest (pressure-driven, 20 steps) against the
 # Poiseuille profile on one mesh: regression only, no order check
-add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 1 1.0e-8 0 3d_tet4_pipe)
-add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 2 1.0e-8 0 3d_tet4_pipe)
+add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 1 1.0e-8 0 3d_tet4_pipe_snapped)
+add_mare_convergence_test(cvfemPoiseuillePipeTransientTet4 cvfemPoiseuillePipeTransient 2 1.0e-8 0 3d_tet4_pipe_snapped)

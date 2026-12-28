@@ -9,6 +9,7 @@
 
 #include "linear_system/LinearSystem.h"
 #include "physics_helper/HeatCondTimeIp.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -167,7 +168,7 @@ AssembleHeatCondTimeScvElemAlg(
   stk::mesh::Field<double>& density,
   stk::mesh::Field<double>& specificHeat,
   stk::mesh::Field<double>& temperature,
-  const double dt,
+  const TimeState& timeState,
   const bool lumpedMass)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
@@ -175,7 +176,7 @@ AssembleHeatCondTimeScvElemAlg(
     specificHeat_(specificHeat),
     temperatureNp1_(temperature.field_of_state(stk::mesh::StateNP1)),
     temperatureN_(temperature.field_of_state(stk::mesh::StateN)),
-    dt_(dt),
+    timeState_(timeState),
     lumpedMass_(lumpedMass)
 {
   // nothing to do
@@ -230,7 +231,7 @@ AssembleHeatCondTimeScvElemAlg::execute_element(
       DeviceSpace>();
 
   // Local copy for the device lambda (no capture of this).
-  const double dt = dt_;
+  const double dt = timeState_.timeStep;
   const bool lumpedMass = lumpedMass_;
 
   // Device-callable view of the linear system, valid after finalize().

@@ -17,22 +17,21 @@ Simulation::Simulation(
   const SimulationOptions& options)
   : options_(options)
 {
+  timeIntegrator_ = std::make_unique<TimeIntegrator>(options_.timeIntegrator);
+
   for (const RealmOptions& realm : options_.realms) {
-    realms_.push_back(std::make_unique<Realm>(comm, realm, options_));
+    realms_.push_back(std::make_unique<Realm>(
+      comm, realm, options_, timeIntegrator_->time_state()));
   }
 
   // The time integrator advances the realms it names, in its order.
-  std::vector<Realm*> integrated;
   for (const std::string& name : options_.timeIntegrator.realmNames) {
     for (auto& realm : realms_) {
       if (realm->name() == name) {
-        integrated.push_back(realm.get());
+        timeIntegrator_->add_realm(realm.get());
       }
     }
   }
-
-  timeIntegrator_ =
-    std::make_unique<TimeIntegrator>(options_.timeIntegrator, integrated);
 }
 
 Simulation::~Simulation() = default;

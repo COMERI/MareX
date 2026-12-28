@@ -120,6 +120,21 @@ main()
                  "linear solver 't'");
   check_rejected(with("        - r\n", "        - q\n"), "realm 'q'");
   check_rejected(with("type: tpetra", "type: epetra"), "not supported yet");
+  check_rejected(with("mesh: m.exo", "mesh: m.exo\n    automatic_aura: yes"),
+                 "not supported yet");
+  check_rejected(with("time_step: 1.0",
+                      "time_step: 1.0\n      time_stepping_type: variable"),
+                 "time_stepping_type must be fixed or adaptive");
+  check_rejected(with("time_step: 1.0",
+                      "time_step: 1.0\n      time_stepping_type: adaptive"),
+                 "adaptive requires a realm with time_step_control");
+  const std::string control =
+    "mesh: m.exo\n    time_step_control:\n      target_courant: 1.0\n"
+    "      time_step_change_factor: ";
+  check_rejected(with("mesh: m.exo", control + "1.25"),
+                 "requires a LowMachEOM system");
+  check_rejected(with("mesh: m.exo", control + "1.0"),
+                 "time_step_change_factor must be greater than 1");
   check_rejected(with("preconditioner: jacobi",
                       "preconditioner: jacobi\n    muelu_xml_file_name: m.xml"),
                  "'muelu_xml_file_name' requires preconditioner: muelu");

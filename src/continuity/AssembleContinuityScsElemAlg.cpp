@@ -9,6 +9,7 @@
 #include "physics_helper/MassFluxIp.h"
 
 #include "linear_system/LinearSystem.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -203,14 +204,14 @@ AssembleContinuityScsElemAlg(
   stk::mesh::Field<double>& velocity,
   stk::mesh::Field<double>& pressure,
   stk::mesh::Field<double>& dpdx,
-  const double tau)
+  const TimeState& timeState)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
     density_(density),
     velocity_(velocity),
     pressure_(pressure),
     dpdx_(dpdx),
-    tau_(tau)
+    timeState_(timeState)
 {
   // nothing to do
 }
@@ -267,7 +268,7 @@ AssembleContinuityScsElemAlg::execute_element(
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
-  const double tau = tau_;
+  const double tau = timeState_.timeStep;
 
   // Get the element bucket IDs selected by this topology.
   stk::NgpVector<unsigned> bucketIds =

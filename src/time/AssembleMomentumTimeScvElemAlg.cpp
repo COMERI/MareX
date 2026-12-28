@@ -9,6 +9,7 @@
 
 #include "linear_system/LinearSystem.h"
 #include "physics_helper/MomentumTimeIp.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -161,14 +162,14 @@ AssembleMomentumTimeScvElemAlg(
   stk::mesh::Field<double>& coordinates,
   stk::mesh::Field<double>& density,
   stk::mesh::Field<double>& velocity,
-  const double dt,
+  const TimeState& timeState,
   const bool lumpedMass)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
     density_(density),
     velocityNp1_(velocity.field_of_state(stk::mesh::StateNP1)),
     velocityN_(velocity.field_of_state(stk::mesh::StateN)),
-    dt_(dt),
+    timeState_(timeState),
     lumpedMass_(lumpedMass)
 {
   // nothing to do
@@ -218,7 +219,7 @@ AssembleMomentumTimeScvElemAlg::execute_element(
       DeviceSpace>();
 
   // Local copy for the device lambda (no capture of this).
-  const double dt = dt_;
+  const double dt = timeState_.timeStep;
   const bool lumpedMass = lumpedMass_;
 
   // Device-callable view of the linear system, valid after finalize().

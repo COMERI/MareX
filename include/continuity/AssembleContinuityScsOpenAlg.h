@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Mass flow through an open boundary, in residual form divided by tau, with
@@ -46,7 +48,7 @@ public:
     stk::mesh::Field<double>& pressureBc,
     stk::mesh::Field<double>& totalPressureFactor,
     stk::mesh::Field<double>& dpdx,
-    const double tau,
+    const TimeState& timeState,
     const double penaltyFactor);
 
   ~AssembleContinuityScsOpenAlg() = default;
@@ -75,7 +77,7 @@ private:
 
   stk::mesh::Field<double>& dpdx_;
 
-  const double tau_;
+  const TimeState& timeState_;
 
   const double penaltyFactor_;
 };

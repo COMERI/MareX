@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Advection and pressure flux of momentum, mdot u_i + p A_i, at each SCS ip
@@ -41,7 +43,7 @@ public:
     stk::mesh::Field<double>& velocityLagged,
     stk::mesh::Field<double>& pressure,
     stk::mesh::Field<double>& dpdxLagged,
-    const double tau);
+    const TimeState& timeState);
 
   ~AssembleMomentumAdvectionScsElemAlg() = default;
 
@@ -68,7 +70,7 @@ private:
 
   stk::mesh::Field<double>& dpdxLagged_;
 
-  const double tau_;
+  const TimeState& timeState_;
 };
 
 } // namespace mare

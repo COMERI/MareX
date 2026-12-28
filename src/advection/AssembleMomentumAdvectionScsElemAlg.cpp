@@ -10,6 +10,7 @@
 #include "physics_helper/MomentumAdvectionIp.h"
 
 #include "linear_system/LinearSystem.h"
+#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -191,7 +192,7 @@ AssembleMomentumAdvectionScsElemAlg(
   stk::mesh::Field<double>& velocityLagged,
   stk::mesh::Field<double>& pressure,
   stk::mesh::Field<double>& dpdxLagged,
-  const double tau)
+  const TimeState& timeState)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
     density_(density),
@@ -199,7 +200,7 @@ AssembleMomentumAdvectionScsElemAlg(
     velocityLagged_(velocityLagged),
     pressure_(pressure),
     dpdxLagged_(dpdxLagged),
-    tau_(tau)
+    timeState_(timeState)
 {
   // nothing to do
 }
@@ -261,7 +262,7 @@ AssembleMomentumAdvectionScsElemAlg::execute_element(
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
-  const double tau = tau_;
+  const double tau = timeState_.timeStep;
 
   // Get the element bucket IDs selected by this topology.
   stk::NgpVector<unsigned> bucketIds =

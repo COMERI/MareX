@@ -96,6 +96,13 @@ struct SolutionNormOptions
   std::vector<std::pair<std::string, std::string>> dofUserFunctions;
 };
 
+// Adaptive time step of a realm; targetCourant 0 when not given.
+struct TimeStepControlOptions
+{
+  double targetCourant = 0.0;
+  double changeFactor = 0.0;  // largest growth or cut from step to step
+};
+
 struct RealmOptions
 {
   std::string name;
@@ -113,6 +120,7 @@ struct RealmOptions
   std::vector<OpenBoundaryConditionOptions> openBoundaryConditions;
   OutputOptions output;
   SolutionNormOptions solutionNorm;
+  TimeStepControlOptions timeStepControl;
 };
 
 struct TimeIntegratorOptions
@@ -121,7 +129,8 @@ struct TimeIntegratorOptions
   double startTime = 0.0;
   int startStepCount = 0;
   int numSteps = 0;
-  double timeStep = 0.0;
+  double timeStep = 0.0;  // the first step when adaptive
+  bool adaptive = false;
   std::vector<std::string> realmNames;
 };
 

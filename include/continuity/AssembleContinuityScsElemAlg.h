@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Assembles div(rho u) = 0 in residual form, divided by tau: at each SCS ip
@@ -39,7 +41,7 @@ public:
     stk::mesh::Field<double>& velocity,
     stk::mesh::Field<double>& pressure,
     stk::mesh::Field<double>& dpdx,
-    const double tau);
+    const TimeState& timeState);
 
   ~AssembleContinuityScsElemAlg() = default;
 
@@ -64,7 +66,7 @@ private:
 
   stk::mesh::Field<double>& dpdx_;
 
-  const double tau_;
+  const TimeState& timeState_;
 };
 
 } // namespace mare

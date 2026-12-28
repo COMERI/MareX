@@ -18,6 +18,8 @@
 
 namespace mare{
 
+struct TimeState;
+
 class LinearSystem;
 
 // Assembles the momentum time term rho du_i/dt (backward Euler, SCV),
@@ -44,7 +46,7 @@ public:
     stk::mesh::Field<double>& velocityLagged,
     stk::mesh::Field<double>& pressure,
     stk::mesh::Field<double>& dpdxLagged,
-    const double dt,
+    const TimeState& timeState,
     const double divUScaling,
     const bool lumpedMass);
 
@@ -77,7 +79,7 @@ private:
 
   stk::mesh::Field<double>& dpdxLagged_;
 
-  const double dt_;
+  const TimeState& timeState_;
 
   const double divUScaling_;
 

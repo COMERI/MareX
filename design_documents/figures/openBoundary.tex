@@ -1,0 +1,37 @@
+\begin{tikzpicture}[scale=1.35,>=stealth]
+% One panel per direction of the open mass flow: element on the open face.
+\foreach \xo/\ttl in {0/{Leaving: $\dot m > 0$},5.6/{Entrained: $\dot m < 0$}} {
+  \begin{scope}[xshift=\xo cm]
+    \fill[cv] (0,2.4) -- (0,1.2) -- (-0.7333,1.2) -- (-1.1,1.8) -- cycle;
+    \draw[dual] (0,1.2) -- (-0.7333,1.2) -- (-1.1,1.8);
+    \draw[dual] (-0.7333,1.2) -- (-1.1,0.6);
+    \draw[thick] (-2.2,1.2) -- (0,0) -- (0,2.4) -- cycle;
+    \draw[acc,line width=2.5pt] (0,1.2) -- (0,2.4);
+    \draw[gray,dashed] (0,-0.35) -- (0,0) (0,2.4) -- (0,2.75);
+    \node[nd] at (-2.2,1.2) {}; \node[nd] at (0,0) {}; \node[nd] at (0,2.4) {};
+    \node[lab,below left] at (-0.35,0.05) {interior};
+    \node[lab,below right] at (0.05,0.05) {outside};
+    \draw[->,thick] (0,0.6) -- (0.7,0.6) node[right,font=\small] {$\mathbf{n}$};
+    \node[font=\small\bfseries] at (-0.7,3.1) {\ttl};
+  \end{scope}
+}
+\draw[->,acc,line width=1.6pt] (0.12,1.8) -- (1.2,1.8) node[right,font=\small] {$\dot m$};
+\node[font=\small] at (-0.5,1.8) {$\mathbf{u}_{\mathrm{ip}}$};
+\node[ipH] at (0,1.8) {};
+\begin{scope}[xshift=5.6cm]
+  \draw[->,acc,line width=1.6pt] (1.2,1.8) node[right,font=\small] {$\dot m$} -- (0.12,1.8);
+  \draw[->,thick] (0.45,1.95) -- (0.45,2.45) node[right,font=\small] {$\mathbf{u}_{t,\mathrm{spec}}$};
+  \node[ipH] at (0,1.8) {};
+\end{scope}
+\node[font=\small,align=left,anchor=north] at (-0.7,-0.5) {%
+  advected: $\mathbf{u}_{\mathrm{ip}}$ (interior)\\[2pt]
+  $p_{\mathrm{bip}} = p_{\mathrm{bc}}$};
+\node[font=\small,align=left,anchor=north] at (4.9,-0.5) {%
+  advected: $\dfrac{\dot m}{\rho|\mathbf{A}|}\,\mathbf{n} + \mathbf{u}_{t,\mathrm{spec}}$\\[4pt]
+  static: $p_{\mathrm{bip}} = p_{\mathrm{bc}}$\\[2pt]
+  total: $p_{\mathrm{bip}} = p_{\mathrm{bc}} - \frac{1}{2}\rho u_n^2$};
+\node[font=\small,anchor=north] at (2.35,-2.35) {$\displaystyle
+  \dot m = \rho u_j A_j
+  \underbrace{{}-\tau\left(\frac{\partial p}{\partial x_j} - G_j p\right)A_j}_{\mbox{\footnotesize pressure stabilization}}
+  \underbrace{{}+\tau\lambda|\mathbf{A}|\left(p_{\mathrm{ip}} - p_{\mathrm{bip}}\right)}_{\mbox{\footnotesize pressure penalty}}$};
+\end{tikzpicture}

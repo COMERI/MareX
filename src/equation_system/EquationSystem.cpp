@@ -23,8 +23,10 @@
 
 #include <stk_util/parallel/ParallelReduce.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <ostream>
 #include <utility>
 
@@ -196,12 +198,16 @@ EquationSystem::assemble_and_solve(const int k)
     firstResidualNorm_ = residualNorm[0];
   }
 
+  // Residual relative to the step's first iteration; for the log only.
+  const double scaledResidualNorm = residualNorm[0]
+    / std::max(std::numeric_limits<double>::min(), firstResidualNorm_);
+
   // Converged: no solve. The first iteration always solves, so every step
   // updates against the true residual.
   if (k > 0 && residualNorm[0] < options_.convergenceTolerance) {
     log << "  " << name() << " iteration " << k + 1 << ": |R| "
         << std::scientific << std::setprecision(4) << residualNorm[0]
-        << ", converged" << std::endl;
+        << ", scaled " << scaledResidualNorm << ", converged" << std::endl;
     return false;
   }
 
@@ -216,7 +222,7 @@ EquationSystem::assemble_and_solve(const int k)
 
   log << "  " << name() << " iteration " << k + 1 << ": |R| "
       << std::scientific << std::setprecision(4) << residualNorm[0]
-      << ", linear its " << numIterations
+      << ", scaled " << scaledResidualNorm << ", linear its " << numIterations
       << (converged ? "" : " (linear solve not converged)") << std::endl;
 
   // solution += increment, on the device.

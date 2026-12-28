@@ -33,6 +33,7 @@ class InitialCondition;
 class MaterialProperty;
 class Mesh;
 class SolutionNormPostProcessing;
+struct TimeState;
 
 class Realm
 {
@@ -41,7 +42,8 @@ public:
   Realm(
     stk::ParallelMachine comm,
     const RealmOptions& options,
-    const SimulationOptions& simulation);
+    const SimulationOptions& simulation,
+    const TimeState& timeState);
 
   ~Realm();
 
@@ -58,6 +60,9 @@ public:
 
   // The nonlinear iterations of one time step.
   void advance();
+
+  // The smallest next time step the equation systems ask for.
+  double compute_adaptive_time_step() const;
 
   // Mean of the equation systems' norms.
   double provide_mean_norm() const;
@@ -80,7 +85,7 @@ public:
 
   const LinearSolverOptions& linear_solver(const std::string& dof) const;
 
-  double time_step() const { return simulation_.timeIntegrator.timeStep; }
+  const TimeState& time_state() const { return timeState_; }
 
   stk::mesh::MetaData& meta();
 
@@ -97,6 +102,8 @@ private:
   const RealmOptions options_;
 
   const SimulationOptions& simulation_;
+
+  const TimeState& timeState_;
 
   std::unique_ptr<Mesh> mesh_;
 
@@ -143,6 +150,7 @@ private:
   void setup_bc();
   void populate_boundary_data(const double startTime);
   void initialize_connectivity();
+  void initial_work();
   void initialize_post_processing();
   void create_output_mesh(const double startTime);
 };

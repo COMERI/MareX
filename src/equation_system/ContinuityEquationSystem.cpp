@@ -131,7 +131,7 @@ ContinuityEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       driver_->add_algorithm<AssembleContinuityScsElemAlg>(
         INTERIOR, part, realm_.coordinates(), realm_field(realm_, "density"),
         realm_field(realm_, "velocity"), *pressure_, *dpdx_,
-        realm_.time_step());
+        realm_.time_state());
     }
   }
 
@@ -173,7 +173,7 @@ ContinuityEquationSystem::register_open_bc(
   // Weak implementation (penalty-based) of the open pressure.
   driver_->add_algorithm<AssembleContinuityScsOpenAlg>(
     OPEN, part, realm_.coordinates(), density, velocity, *pressure_,
-    *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_step(),
+    *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_state(),
     penaltyFactor);
 
   // Gradient closure with the open pressure.
