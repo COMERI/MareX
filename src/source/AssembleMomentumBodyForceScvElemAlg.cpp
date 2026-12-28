@@ -105,7 +105,7 @@ void assemble_element_body_force(
         vector_source_ip<Element>(ip, scvVolume, bodyForce.data(), rhs);
       }
 
-      // Add the element contribution into the linear system.
+      // Explicit term: right-hand side only, no matrix entries.
       linsys.template sum_into_rhs<nodesPerElement, spatialDim>(nodes, rhs);
     });
 }

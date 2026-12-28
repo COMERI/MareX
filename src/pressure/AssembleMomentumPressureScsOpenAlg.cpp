@@ -181,7 +181,7 @@ void assemble_open_momentum_pressure(
         }
       }
 
-      // Add the face contribution into the linear system.
+      // Explicit term: right-hand side only, no matrix entries.
       linsys.template sum_into_rhs<nodesPerFace, spatialDim>(nodes, rhs);
     });
 }

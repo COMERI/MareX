@@ -132,7 +132,7 @@ void assemble_element_source(
         scalar_source_ip<Element>(ip, scvVolume, sourceIp, rhs);
       }
 
-      // Add the element contribution into the linear system.
+      // Explicit term: right-hand side only, no matrix entries.
       linsys.template sum_into_rhs<nodesPerElement>(nodes, rhs);
     });
 }

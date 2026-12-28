@@ -128,7 +128,7 @@ void assemble_element_momentum_pressure(
           ip, shapeFcn, areaVec, nodalPressure, rhs);
       }
 
-      // Add the element contribution into the linear system.
+      // Explicit term: right-hand side only, no matrix entries.
       linsys.template sum_into_rhs<nodesPerElement, nDim>(nodes, rhs);
     });
 }
