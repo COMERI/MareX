@@ -18,7 +18,17 @@ ConstantBoundaryData::ConstantBoundaryData(
   const double value)
   : field_(field),
     part_(part),
-    value_(value)
+    values_{value}
+{
+}
+
+ConstantBoundaryData::ConstantBoundaryData(
+  stk::mesh::Field<double>& field,
+  stk::mesh::Part& part,
+  const std::vector<double>& values)
+  : field_(field),
+    part_(part),
+    values_(values)
 {
 }
 
@@ -26,8 +36,17 @@ void
 ConstantBoundaryData::execute(const double time)
 {
   (void)time;
-  stk::mesh::field_fill<stk::ngp::DeviceSpace>(
-    value_, field_, stk::mesh::Selector(part_) & stk::mesh::selectField(field_));
+  const stk::mesh::Selector selector =
+    stk::mesh::Selector(part_) & stk::mesh::selectField(field_);
+  if (values_.size() == 1) {
+    stk::mesh::field_fill<stk::ngp::DeviceSpace>(values_[0], field_, selector);
+  }
+  else {
+    for (std::size_t c = 0; c < values_.size(); ++c) {
+      stk::mesh::field_fill<stk::ngp::DeviceSpace>(
+        values_[c], field_, static_cast<int>(c), selector);
+    }
+  }
 }
 
 } // namespace mare

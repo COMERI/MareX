@@ -39,6 +39,12 @@ bool user_function_is_time_dependent(
   const std::string& dofName,
   const std::string& functionName);
 
+// Number of components of the user function of dofName called functionName;
+// throws for an unknown pair.
+int user_function_num_components(
+  const std::string& dofName,
+  const std::string& functionName);
+
 } // namespace mare
 
 #endif

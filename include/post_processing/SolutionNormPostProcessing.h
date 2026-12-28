@@ -19,11 +19,11 @@
 
 // Nodal error norms of each dof against its user function (exact solution)
 // over the locally owned nodes of the target parts, on the device: with
-// e = dof - exact and N nodes,
-//   Loo = max |e|,  L1 = sum |e| / N,  L2 = sqrt(sum e^2 / N).
-// Fields <dof>_exact and <dof>_error hold the exact solution and the error
-// (output variables if requested). Rank 0 writes one line per dof every
-// output_frequency steps to the file.
+// e = dof - exact and N nodes, sums and max over nodes and components,
+//   Loo = max |e_c|,  L1 = sum |e_c| / N,  L2 = sqrt(sum e_c^2 / N).
+// Fields <dof>_exact and <dof>_error, with the function's components, hold
+// the exact solution and the error (output variables if requested). Rank 0
+// writes one line per dof every output_frequency steps to the file.
 
 namespace mare{
 

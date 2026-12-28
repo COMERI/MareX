@@ -8,6 +8,7 @@
 #include "user_function/NodalUserFunction.h"
 
 #include "user_function/SteadyThermal3dFunction.h"
+#include "user_function/PoiseuillePipeFunction.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -84,6 +85,9 @@ void with_user_function(
   if (dofName == "temperature" && functionName == "steady_3d_thermal") {
     action(SteadyThermal3dTemperature{});
   }
+  else if (dofName == "velocity" && functionName == "poiseuille_pipe") {
+    action(PoiseuillePipeVelocity{});
+  }
   else {
     throw std::runtime_error(
       "user function: unknown user function '" + functionName + "' for "
@@ -116,6 +120,17 @@ bool user_function_is_time_dependent(
     timeDependent = decltype(function)::timeDependent;
   });
   return timeDependent;
+}
+
+int user_function_num_components(
+  const std::string& dofName,
+  const std::string& functionName)
+{
+  int numComponents = 0;
+  with_user_function(dofName, functionName, [&](auto function) {
+    numComponents = decltype(function)::numComponents;
+  });
+  return numComponents;
 }
 
 } // namespace mare

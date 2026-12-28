@@ -59,8 +59,13 @@ public:
     stk::mesh::Part& part,
     const WallBoundaryConditionOptions& bc) = 0;
 
+  // Open boundaries; nothing by default.
+  virtual void register_open_bc_fields(
+    stk::mesh::Part& part,
+    const OpenBoundaryConditionOptions& bc);
+
   // The linear system on the local ids' nodes, and its driver.
-  void initialize_linear_system();
+  virtual void initialize_linear_system();
 
   virtual void register_interior_algorithm(stk::mesh::Part* part) = 0;
 
@@ -68,12 +73,17 @@ public:
     stk::mesh::Part* part,
     const WallBoundaryConditionOptions& bc) = 0;
 
+  // Open boundaries; nothing by default.
+  virtual void register_open_bc(
+    stk::mesh::Part* part,
+    const OpenBoundaryConditionOptions& bc);
+
   // Every boundary data at the start time, once.
-  void populate_boundary_data(const double time);
+  virtual void populate_boundary_data(const double time);
 
   // Matrix graph from the algorithms, then the linear solver (with the node
   // coordinates for MueLu).
-  void initialize_connectivity();
+  virtual void initialize_connectivity();
 
   // What the linear solver does with its preconditioner from solve to solve,
   // and when that is valid, to the log.
@@ -89,7 +99,7 @@ public:
   virtual void solve_and_update();
 
   // The residual norm at the first nonlinear iteration of the last step.
-  double provide_norm() const { return firstResidualNorm_; }
+  virtual double provide_norm() const { return firstResidualNorm_; }
 
   const std::string& name() const { return options_.name; }
 
@@ -101,7 +111,7 @@ public:
   }
 
   // Min, average and max over the ranks of each timer, to the log; collective.
-  void dump_timers(std::ostream& log) const;
+  virtual void dump_timers(std::ostream& log) const;
 
 protected:
 
@@ -116,6 +126,9 @@ protected:
   stk::mesh::Field<double>* increment_ = nullptr;
 
   stk::mesh::Field<int>* localIds_ = nullptr;
+
+  // Rows per node of the linear system: the solution's components.
+  int numDof_ = 1;
 
   std::unique_ptr<LinearSystem> linsys_;
 
@@ -143,13 +156,14 @@ protected:
 
   void add_boundary_data(std::unique_ptr<BoundaryData> data);
 
-  // The solution and increment fields of the dof; declares <dofName>_local_ids
-  // (row and column local ids) on the parts.
+  // The solution and increment fields of the dof, numDof components each;
+  // declares <dofName>_local_ids (row and column local ids) on the parts.
   void register_solution(
     const std::string& dofName,
     stk::mesh::Field<double>& solution,
     stk::mesh::Field<double>& increment,
-    const stk::mesh::PartVector& parts);
+    const stk::mesh::PartVector& parts,
+    const int numDof = 1);
 };
 
 } // namespace mare

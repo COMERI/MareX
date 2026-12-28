@@ -10,6 +10,7 @@
 #include "algorithm/AlgorithmType.h"
 #include "env/MareXEnv.h"
 #include "equation_system/HeatCondEquationSystem.h"
+#include "equation_system/LowMachEquationSystem.h"
 #include "gradient/ComputeNodalVolumeDriver.h"
 #include "gradient/ComputeNodalVolumeScvElemAlg.h"
 #include "initial_condition/ConstantInitialCondition.h"
@@ -38,6 +39,10 @@ Realm::Realm(
     if (system.type == "HeatConduction") {
       systems_.push_back(
         std::make_unique<HeatCondEquationSystem>(*this, system));
+    }
+    else if (system.type == "LowMachEOM") {
+      systems_.push_back(
+        std::make_unique<LowMachEquationSystem>(*this, system));
     }
     else {
       throw std::runtime_error("Realm: unknown equation system " + system.type);
@@ -120,7 +125,8 @@ Realm::initialize(const double startTime)
   MareXEnv::self().marexOutputP0()
     << "Realm " << options_.name << ": initialized, "
     << interiorParts_.size() << " interior part(s), "
-    << wallSideBlocks_.size() << " wall sideblock(s)" << std::endl;
+    << wallSideBlocks_.size() << " wall sideblock(s), "
+    << openSideBlocks_.size() << " open sideblock(s)" << std::endl;
 }
 
 void
@@ -142,10 +148,10 @@ Realm::setup_parts()
       "Realm " + options_.name + ": material_properties needs a target_name");
   }
 
-  // Wall parts: the sideblocks of each boundary condition target; a sideblock
-  // belongs to one boundary condition only.
+  // Boundary parts: the sideblocks of each boundary condition target; a
+  // sideblock belongs to one boundary condition only, of any kind.
   std::map<const stk::mesh::Part*, std::string> owner;
-  for (const WallBoundaryConditionOptions& bc : options_.wallBoundaryConditions) {
+  auto sideBlocks = [&](const auto& bc, auto& list) {
     for (const std::string& name : bc.targetNames) {
       for (stk::mesh::Part* sideBlock : get_part(name).subsets()) {
         const auto [it, inserted] = owner.emplace(sideBlock, bc.name);
@@ -154,9 +160,15 @@ Realm::setup_parts()
             "Realm " + options_.name + ": sideblock " + sideBlock->name()
             + " is in boundary conditions " + it->second + " and " + bc.name);
         }
-        wallSideBlocks_.emplace_back(sideBlock, &bc);
+        list.emplace_back(sideBlock, &bc);
       }
     }
+  };
+  for (const WallBoundaryConditionOptions& bc : options_.wallBoundaryConditions) {
+    sideBlocks(bc, wallSideBlocks_);
+  }
+  for (const OpenBoundaryConditionOptions& bc : options_.openBoundaryConditions) {
+    sideBlocks(bc, openSideBlocks_);
   }
 }
 
@@ -182,6 +194,9 @@ Realm::setup_bc_fields()
     for (const auto& [sideBlock, bc] : wallSideBlocks_) {
       system->register_wall_bc_fields(*sideBlock, *bc);
     }
+    for (const auto& [sideBlock, bc] : openSideBlocks_) {
+      system->register_open_bc_fields(*sideBlock, *bc);
+    }
   }
 }
 
@@ -202,6 +217,10 @@ Realm::setup_initial_conditions()
     for (const auto& [name, value] : ic.values) {
       initialConditions_.push_back(
         std::make_unique<ConstantInitialCondition>(meta(), name, value, icParts));
+    }
+    for (const auto& [name, values] : ic.vectorValues) {
+      initialConditions_.push_back(
+        std::make_unique<ConstantInitialCondition>(meta(), name, values, icParts));
     }
   }
 }
@@ -273,6 +292,9 @@ Realm::setup_bc()
   for (auto& system : systems_) {
     for (const auto& [sideBlock, bc] : wallSideBlocks_) {
       system->register_wall_bc(sideBlock, *bc);
+    }
+    for (const auto& [sideBlock, bc] : openSideBlocks_) {
+      system->register_open_bc(sideBlock, *bc);
     }
   }
 }

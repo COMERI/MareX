@@ -40,7 +40,7 @@ struct LinearSolverOptions
 
 struct EquationSystemOptions
 {
-  std::string type;            // e.g. HeatConduction
+  std::string type;            // HeatConduction or LowMachEOM
   std::string name;
   int maxIterations = 1;
   double convergenceTolerance = 1.0e-5;
@@ -51,6 +51,7 @@ struct InitialConditionOptions
   std::string name;
   std::vector<std::string> targetNames;
   std::map<std::string, double> values;  // field name to constant value
+  std::map<std::string, std::vector<double>> vectorValues;  // field name to components
 };
 
 struct MaterialPropertyOptions
@@ -66,6 +67,15 @@ struct WallBoundaryConditionOptions
   std::vector<std::string> targetNames;
   std::map<std::string, double> userData;
   std::map<std::string, std::string> userFunctions;  // dof to user function name
+  std::vector<double> velocity;  // specified wall velocity; empty: no slip
+};
+
+struct OpenBoundaryConditionOptions
+{
+  std::string name;
+  std::vector<std::string> targetNames;
+  double pressure = 0.0;         // static when leaving, total when entering
+  std::vector<double> velocity;  // specified entrainment velocity
 };
 
 struct OutputOptions
@@ -96,7 +106,10 @@ struct RealmOptions
   std::vector<InitialConditionOptions> initialConditions;
   MaterialPropertyOptions materialProperties;
   std::map<std::string, std::vector<std::string>> pdeContributions;  // dof to terms
+  std::map<std::string, std::vector<double>> sourceTermParameters;  // dof to parameters
+  double divUStressScaling = 0.0;  // scales the explicit div(u) viscous stress
   std::vector<WallBoundaryConditionOptions> wallBoundaryConditions;
+  std::vector<OpenBoundaryConditionOptions> openBoundaryConditions;
   OutputOptions output;
   SolutionNormOptions solutionNorm;
 };

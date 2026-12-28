@@ -17,7 +17,8 @@ namespace mare{
 // (dof, name) pairs.
 inline bool is_user_function(const std::string& dofName, const std::string& functionName)
 {
-  return dofName == "temperature" && functionName == "steady_3d_thermal";
+  return (dofName == "temperature" && functionName == "steady_3d_thermal")
+    || (dofName == "velocity" && functionName == "poiseuille_pipe");
 }
 
 } // namespace mare

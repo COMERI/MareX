@@ -15,6 +15,7 @@
 #include <stk_mesh/base/Part.hpp>
 
 #include <string>
+#include <vector>
 
 // A constant initial value of one nodal field on a set of parts.
 
@@ -31,13 +32,20 @@ public:
     const double value,
     const stk::mesh::PartVector& parts);
 
+  // One value per field component.
+  ConstantInitialCondition(
+    stk::mesh::MetaData& meta,
+    const std::string& fieldName,
+    const std::vector<double>& values,
+    const stk::mesh::PartVector& parts);
+
   void execute() override;
 
 private:
 
   stk::mesh::Field<double>& field_;
 
-  const double value_;
+  const std::vector<double> values_;
 
   const stk::mesh::PartVector parts_;
 };
