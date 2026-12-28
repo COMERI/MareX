@@ -430,6 +430,42 @@ OpenBoundaryConditionOptions parse_open_bc(const YAML::Node& node)
   return options;
 }
 
+// The value of inflow_boundary_condition is only a name; the velocity is
+// either three values or a user function.
+InflowBoundaryConditionOptions parse_inflow_bc(const YAML::Node& node)
+{
+  const std::string where = "boundary_conditions";
+  check_keys(node, where,
+             {"inflow_boundary_condition", "target_name", "inflow_user_data"});
+
+  InflowBoundaryConditionOptions options;
+  options.name = required<std::string>(node, "inflow_boundary_condition", where);
+  options.targetNames = target_names(node, where);
+
+  const YAML::Node data = node["inflow_user_data"];
+  if (!data) {
+    input_error(node, where, "missing key 'inflow_user_data'");
+  }
+  check_keys(data, where, {"velocity", "user_function_name"});
+  if (data["velocity"]) {
+    options.velocity = velocity(data["velocity"], where);
+  }
+  if (data["user_function_name"]) {
+    options.userFunctions = user_functions(data["user_function_name"], where);
+    for (const auto& entry : options.userFunctions) {
+      if (entry.first != "velocity") {
+        input_error(data["user_function_name"], where,
+                    "an inflow takes a user function for velocity only");
+      }
+    }
+  }
+  if (options.velocity.empty() == options.userFunctions.empty()) {
+    input_error(data, where,
+                "an inflow needs velocity, either a value or a user function");
+  }
+  return options;
+}
+
 OutputOptions parse_output(const YAML::Node& node)
 {
   const std::string where = "output";
@@ -535,6 +571,9 @@ RealmOptions parse_realm(const YAML::Node& node)
   for (const YAML::Node& bc : node["boundary_conditions"]) {
     if (bc["open_boundary_condition"]) {
       realm.openBoundaryConditions.push_back(parse_open_bc(bc));
+    }
+    else if (bc["inflow_boundary_condition"]) {
+      realm.inflowBoundaryConditions.push_back(parse_inflow_bc(bc));
     }
     else {
       realm.wallBoundaryConditions.push_back(parse_wall_bc(bc));
@@ -785,6 +824,18 @@ void print_options(std::ostream& os, const SimulationOptions& options)
          << (bc.useTotalPressure ? " (total entering)" : " (static)");
       if (!bc.velocity.empty()) {
         os << ", velocity = ";
+        print_vector(os, bc.velocity);
+      }
+      os << "\n";
+    }
+    for (const InflowBoundaryConditionOptions& bc : r.inflowBoundaryConditions) {
+      os << "    inflow " << bc.name << " on ";
+      print_names(os, bc.targetNames);
+      os << ": velocity = ";
+      if (bc.velocity.empty()) {
+        os << bc.userFunctions.at("velocity");
+      }
+      else {
         print_vector(os, bc.velocity);
       }
       os << "\n";

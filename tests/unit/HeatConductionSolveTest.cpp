@@ -8,7 +8,7 @@
 #include "algorithm/AlgorithmType.h"
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
-#include "diffusion/AssembleDiffusionScsPenaltyWallAlg.h"
+#include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 #include "linear_system/LinearSolver.h"
 #include "linear_system/LinearSystem.h"

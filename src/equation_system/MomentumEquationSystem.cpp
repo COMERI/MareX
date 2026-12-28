@@ -9,13 +9,13 @@
 
 #include "advection/AssembleMomentumAdvectionScsElemAlg.h"
 #include "advection/AssembleMomentumAdvectionScsOpenAlg.h"
-#include "advection/AssembleMomentumPressureScsWallAlg.h"
 #include "algorithm/AlgorithmType.h"
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/ConstantBoundaryData.h"
+#include "boundary_data/UserFunctionBoundaryData.h"
 #include "diffusion/AssembleMomentumDiffusionScsElemAlg.h"
 #include "diffusion/AssembleMomentumDiffusionScsOpenAlg.h"
-#include "diffusion/AssembleMomentumDiffusionScsPenaltyWallAlg.h"
+#include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
 #include "fused/AssembleMomentumTimeAdvDiffElemAlg.h"
 #include "simulation/Realm.h"
 #include "source/AssembleMomentumBodyForceScvElemAlg.h"
@@ -36,7 +36,7 @@
 namespace mare{
 namespace{
 
-// Penalty factor of the weak wall velocity.
+// Penalty factor of the weak wall and inflow velocity.
 constexpr double penaltyFactor = 2.0;
 
 // Penalty factor of the open pressure (continuity's).
@@ -159,6 +159,18 @@ MomentumEquationSystem::register_wall_bc_fields(
                                                  ? stk::io::FieldOutputType::VECTOR_3D
                                                  : stk::io::FieldOutputType::VECTOR_2D);
   stk::mesh::put_field_on_mesh(*velocityBc_, part, nDim, nullptr);
+
+  // Velocity carrying mass through the wall (blowing), zero until there is an
+  // input for it; its own field, so a node shared with an inflow keeps both
+  // values.
+  velocityBcBlowing_ = &meta.declare_field<double>(
+    stk::topology::NODE_RANK, "velocity_bc_blowing");
+  stk::io::set_field_output_type(*velocityBcBlowing_, nDim == 3
+                                   ? stk::io::FieldOutputType::VECTOR_3D
+                                   : stk::io::FieldOutputType::VECTOR_2D);
+  stk::mesh::put_field_on_mesh(*velocityBcBlowing_, part, nDim, nullptr);
+
+  register_pressure_bc_zero(part);
 }
 
 void
@@ -176,6 +188,56 @@ MomentumEquationSystem::register_open_bc_fields(
                                                      ? stk::io::FieldOutputType::VECTOR_3D
                                                      : stk::io::FieldOutputType::VECTOR_2D);
   stk::mesh::put_field_on_mesh(*openVelocityBc_, part, nDim, nullptr);
+}
+
+void
+MomentumEquationSystem::register_inflow_bc_fields(
+  stk::mesh::Part& part,
+  const InflowBoundaryConditionOptions& /*bc*/)
+{
+  stk::mesh::MetaData& meta = realm_.meta();
+  const unsigned nDim = meta.spatial_dimension();
+
+  // Specified velocity of momentum and continuity; its own field, so a node
+  // shared with a wall keeps both values.
+  velocityBcMass_ = &meta.declare_field<double>(
+    stk::topology::NODE_RANK, "velocity_bc_mass");
+  stk::io::set_field_output_type(*velocityBcMass_, nDim == 3
+                                   ? stk::io::FieldOutputType::VECTOR_3D
+                                   : stk::io::FieldOutputType::VECTOR_2D);
+  stk::mesh::put_field_on_mesh(*velocityBcMass_, part, nDim, nullptr);
+
+  register_pressure_bc_zero(part);
+
+  // Without advection no momentum is carried in by the mass flow.
+  if (!advection_) {
+    velocityBcZero_ = &meta.declare_field<double>(
+      stk::topology::NODE_RANK, "velocity_bc_zero");
+    stk::mesh::put_field_on_mesh(*velocityBcZero_, part, nDim, nullptr);
+  }
+}
+
+void
+MomentumEquationSystem::register_pressure_bc_zero(stk::mesh::Part& part)
+{
+  // The interior pressure flux is part of advection; without it the boundary
+  // has none.
+  if (!advection_) {
+    pressureBcZero_ = &realm_.meta().declare_field<double>(
+      stk::topology::NODE_RANK, "pressure_bc_zero");
+    stk::mesh::put_field_on_mesh(*pressureBcZero_, part, nullptr);
+  }
+}
+
+stk::mesh::Field<double>&
+MomentumEquationSystem::boundary_pressure(stk::mesh::Part& part)
+{
+  if (advection_) {
+    return realm_field(realm_, "pressure");
+  }
+  add_boundary_data(
+    std::make_unique<ConstantBoundaryData>(*pressureBcZero_, part, 0.0));
+  return *pressureBcZero_;
 }
 
 void
@@ -227,15 +289,15 @@ MomentumEquationSystem::register_wall_bc(
   add_boundary_data(
     std::make_unique<ConstantBoundaryData>(*velocityBc_, *part, velocity));
 
-  driver_->add_algorithm<AssembleMomentumDiffusionScsPenaltyWallAlg>(
-    WALL, part, realm_.coordinates(), *velocity_, *velocityBc_, *viscosity_,
-    penaltyFactor, realm_.options().divUStressScaling);
+  // No mass crosses the wall.
+  add_boundary_data(std::make_unique<ConstantBoundaryData>(
+    *velocityBcBlowing_, *part,
+    std::vector<double>(realm_.meta().spatial_dimension(), 0.0)));
 
-  // Wall pressure, closing the pressure flux of advection.
-  if (advection_) {
-    driver_->add_algorithm<AssembleMomentumPressureScsWallAlg>(
-      WALL, part, realm_.coordinates(), realm_field(realm_, "pressure"));
-  }
+  driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
+    WALL, part, realm_.coordinates(), *velocity_, *velocityBc_,
+    *velocityBcBlowing_, *density_, boundary_pressure(*part), *viscosity_,
+    penaltyFactor, realm_.options().divUStressScaling);
 }
 
 void
@@ -265,6 +327,39 @@ MomentumEquationSystem::register_open_bc(
       realm_field(realm_, "dpdx_lagged"),
       realm_.time_state(), openPenaltyFactor);
   }
+}
+
+void
+MomentumEquationSystem::register_inflow_bc(
+  stk::mesh::Part* part,
+  const InflowBoundaryConditionOptions& bc)
+{
+  // Specified velocity, a value or a user function, set by
+  // populate_boundary_data.
+  const auto function = bc.userFunctions.find("velocity");
+  if (function != bc.userFunctions.end()) {
+    add_boundary_data(std::make_unique<UserFunctionBoundaryData>(
+      realm_.bulk(), realm_.coordinates(), *velocityBcMass_, *part,
+      function->first, function->second));
+  }
+  else {
+    add_boundary_data(std::make_unique<ConstantBoundaryData>(
+      *velocityBcMass_, *part, bc.velocity));
+  }
+
+  if (!advection_) {
+    add_boundary_data(std::make_unique<ConstantBoundaryData>(
+      *velocityBcZero_, *part,
+      std::vector<double>(realm_.meta().spatial_dimension(), 0.0)));
+  }
+
+  // Weak implementation (penalty-based); with advection the specified velocity
+  // also carries the mass, without it only the diffusion penalty acts.
+  driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
+    INFLOW, part, realm_.coordinates(), *velocity_, *velocityBcMass_,
+    advection_ ? *velocityBcMass_ : *velocityBcZero_, *density_,
+    boundary_pressure(*part), *viscosity_, penaltyFactor,
+    realm_.options().divUStressScaling);
 }
 
 void

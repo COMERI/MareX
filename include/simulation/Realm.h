@@ -125,6 +125,10 @@ private:
   std::vector<std::pair<stk::mesh::Part*, const OpenBoundaryConditionOptions*>>
     openSideBlocks_;
 
+  // Each inflow sideblock and its boundary condition.
+  std::vector<std::pair<stk::mesh::Part*, const InflowBoundaryConditionOptions*>>
+    inflowSideBlocks_;
+
   stk::mesh::Field<double>* dualNodalVolume_ = nullptr;
 
   stk::mesh::Part& get_part(const std::string& name);

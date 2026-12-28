@@ -18,7 +18,8 @@
 
 // Continuity, div(rho u) = 0, solved for the pressure increment. Interior
 // terms come from pde_contributions for pressure; open boundaries carry a
-// specified pressure (pressure_bc). The projected nodal pressure gradient
+// specified pressure (pressure_bc), inflows the mass flow of a specified
+// velocity (velocity_bc_mass). The projected nodal pressure gradient
 // dpdx is computed on request by the low-Mach system. The linear solver is
 // MueLu.
 
@@ -53,6 +54,10 @@ public:
   void register_open_bc(
     stk::mesh::Part* part,
     const OpenBoundaryConditionOptions& bc) override;
+
+  void register_inflow_bc(
+    stk::mesh::Part* part,
+    const InflowBoundaryConditionOptions& bc) override;
 
   // dpdx from the SCS interior and boundary algorithms; timed as misc.
   void compute_projected_nodal_gradient();

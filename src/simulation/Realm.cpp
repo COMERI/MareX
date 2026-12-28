@@ -136,7 +136,8 @@ Realm::initialize(const double startTime)
     << "Realm " << options_.name << ": initialized, "
     << interiorParts_.size() << " interior part(s), "
     << wallSideBlocks_.size() << " wall sideblock(s), "
-    << openSideBlocks_.size() << " open sideblock(s)" << std::endl;
+    << openSideBlocks_.size() << " open sideblock(s), "
+    << inflowSideBlocks_.size() << " inflow sideblock(s)" << std::endl;
 }
 
 void
@@ -180,6 +181,9 @@ Realm::setup_parts()
   for (const OpenBoundaryConditionOptions& bc : options_.openBoundaryConditions) {
     sideBlocks(bc, openSideBlocks_);
   }
+  for (const InflowBoundaryConditionOptions& bc : options_.inflowBoundaryConditions) {
+    sideBlocks(bc, inflowSideBlocks_);
+  }
 }
 
 void
@@ -206,6 +210,9 @@ Realm::setup_bc_fields()
     }
     for (const auto& [sideBlock, bc] : openSideBlocks_) {
       system->register_open_bc_fields(*sideBlock, *bc);
+    }
+    for (const auto& [sideBlock, bc] : inflowSideBlocks_) {
+      system->register_inflow_bc_fields(*sideBlock, *bc);
     }
   }
 }
@@ -305,6 +312,9 @@ Realm::setup_bc()
     }
     for (const auto& [sideBlock, bc] : openSideBlocks_) {
       system->register_open_bc(sideBlock, *bc);
+    }
+    for (const auto& [sideBlock, bc] : inflowSideBlocks_) {
+      system->register_inflow_bc(sideBlock, *bc);
     }
   }
 }

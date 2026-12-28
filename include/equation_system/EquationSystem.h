@@ -67,6 +67,11 @@ public:
     stk::mesh::Part& part,
     const OpenBoundaryConditionOptions& bc);
 
+  // Inflows; nothing by default.
+  virtual void register_inflow_bc_fields(
+    stk::mesh::Part& part,
+    const InflowBoundaryConditionOptions& bc);
+
   // The linear system on the local ids' nodes, and its driver.
   virtual void initialize_linear_system();
 
@@ -80,6 +85,11 @@ public:
   virtual void register_open_bc(
     stk::mesh::Part* part,
     const OpenBoundaryConditionOptions& bc);
+
+  // Inflows; nothing by default.
+  virtual void register_inflow_bc(
+    stk::mesh::Part* part,
+    const InflowBoundaryConditionOptions& bc);
 
   // Every boundary data at the start time, once.
   virtual void populate_boundary_data(const double time);

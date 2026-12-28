@@ -5,13 +5,12 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#include "continuity/AssembleContinuityScsOpenAlg.h"
-#include "physics_helper/OpenPressureBip.h"
+#include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 
 #include "linear_system/LinearSystem.h"
-#include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
+
 
 #include <stk_mesh/base/MetaData.hpp>
 #include <stk_mesh/base/Selector.hpp>
@@ -31,25 +30,21 @@ using TeamHandle = typename TeamPolicy::member_type;
 
 template <typename FaceElement, typename Element>
 KOKKOS_FUNCTION
-void assemble_open_continuity(
+void assemble_face_flux(
   const TeamHandle& team,
   const stk::mesh::NgpMesh& ngpMesh,
   const auto& coordinatesData,
-  const auto& densityData,
-  const auto& velocityData,
-  const auto& pressureData,
-  const auto& pressureBcData,
-  const auto& totalPressureFactorData,
-  const auto& dpdxData,
+  const auto& temperatureData,
+  const auto& temperatureBcData,
+  const auto& conductivityData,
   const auto& linsys,
-  const double tau,
   const double penaltyFactor,
   const unsigned bucketId)
 {
   constexpr int nodesPerElement = Element::nodesPerElement;
   constexpr int nodesPerFace = FaceElement::nodesPerElement;
   constexpr int numFaceIp = FaceElement::numScsIp;
-  constexpr int nDim = Element::spatialDim;
+  constexpr int spatialDim = Element::spatialDim;
 
   // Number of faces in this face-rank bucket.
   const stk::mesh::EntityIdx numFaces =
@@ -83,7 +78,7 @@ void assemble_open_continuity(
   typename Element::CoordinatesView coordinates(
     ptr,
     nodesPerElement,
-    nDim);
+    spatialDim);
 
   ptr += coordinatesBytes / sizeof(double);
 
@@ -91,14 +86,14 @@ void assemble_open_continuity(
     ptr,
     numFaceIp,
     nodesPerElement,
-    nDim);
+    spatialDim);
 
   ptr += faceDndxBytes / sizeof(double);
 
   typename FaceElement::CoordinatesView faceCoordinates(
     ptr,
     nodesPerFace,
-    nDim);
+    spatialDim);
 
   ptr += faceCoordinatesBytes / sizeof(double);
 
@@ -106,7 +101,7 @@ void assemble_open_continuity(
     ptr,
     numFaceIp,
     FaceElement::numIpInterfaces,
-    nDim);
+    spatialDim);
 
   ptr += areaVecBytes / sizeof(double);
 
@@ -139,43 +134,37 @@ void assemble_open_continuity(
           stk::topology::ELEM_RANK,
           ngpMesh.fast_mesh_index(elem));
 
-      // Gather element coordinates and pressure.
-      double nodalPressure[nodesPerElement];
+      // Gather element coordinates and temperature.
+      double nodalTemperature[nodesPerElement];
 
       for (int node = 0; node < nodesPerElement; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          coordinates(node, dim) = coord(stk::mesh::ComponentIdx(dim));
+
+        auto coord =
+          coordinatesData.entity_values(nodes[node]);
+
+        for (int dim = 0; dim < spatialDim; ++dim) {
+          coordinates(node, dim) =
+            coord(stk::mesh::ComponentIdx(dim));
         }
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+
+        nodalTemperature[node] =
+          temperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
-      // Face coordinates, density, velocity, G p and specified pressure in
-      // side order, so the area vector points outward.
-      double faceDensity[nodesPerFace];
-      double faceVelocity[nodesPerFace * nDim];
-      double faceGjp[nodesPerFace * nDim];
-      double facePressureBc[nodesPerFace];
-      double faceTotalPressureFactor[nodesPerFace];
+      // Face coordinates, conductivity and specified temperature in side
+      // order, so the area vector points outward.
+      double faceConductivity[nodesPerFace];
+      double faceTemperatureBc[nodesPerFace];
 
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
         const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto gjp = dpdxData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
+        for (int dim = 0; dim < spatialDim; ++dim) {
           faceCoordinates(faceNode, dim) = coordinates(node, dim);
-          faceVelocity[faceNode * nDim + dim] = velocity(c);
-          faceGjp[faceNode * nDim + dim] = gjp(c);
         }
-        faceDensity[faceNode] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        facePressureBc[faceNode] =
-          pressureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        faceTotalPressureFactor[faceNode] =
-          totalPressureFactorData.entity_values(nodes[node])(
-            stk::mesh::ComponentIdx(0));
+        faceConductivity[faceNode] =
+          conductivityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceTemperatureBc[faceNode] =
+          temperatureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
       // Face geometry and element gradients at the face integration points.
@@ -191,30 +180,15 @@ void assemble_open_continuity(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // rho, u, rho u, G p, p and p_bc at the ip; dp/dx from the element.
-        double rhoBip = 0.0;
-        double pBip = 0.0;
-        double pBcBip = 0.0;
-        double totalPressureFactorBip = 0.0;
-        double uBip[nDim] = {};
-        double massFlux[nDim] = {};
+        // Conductivity, temperature and specified temperature at the ip.
+        double conductivity = 0.0;
+        double temperatureBip = 0.0;
+        double temperatureBcBip = 0.0;
         for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-          const double r = shapeFcn(ip, faceNode);
           const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-          rhoBip += r * faceDensity[faceNode];
-          pBip += r * nodalPressure[node];
-          pBcBip += r * facePressureBc[faceNode];
-          totalPressureFactorBip += r * faceTotalPressureFactor[faceNode];
-          for (int j = 0; j < nDim; ++j) {
-            uBip[j] += r * faceVelocity[faceNode * nDim + j];
-            massFlux[j] += r * (faceDensity[faceNode] * faceVelocity[faceNode * nDim + j]
-              + tau * faceGjp[faceNode * nDim + j]);
-          }
-        }
-        for (int node = 0; node < nodesPerElement; ++node) {
-          for (int j = 0; j < nDim; ++j) {
-            massFlux[j] -= tau * dndx(ip, node, j) * nodalPressure[node];
-          }
+          conductivity += shapeFcn(ip, faceNode) * faceConductivity[faceNode];
+          temperatureBip += shapeFcn(ip, faceNode) * nodalTemperature[node];
+          temperatureBcBip += shapeFcn(ip, faceNode) * faceTemperatureBc[faceNode];
         }
 
         for (int s = 0; s < FaceElement::numIpInterfaces; ++s) {
@@ -222,47 +196,40 @@ void assemble_open_continuity(
           const int nearestNode =
             Element::template face_ip_node<FaceElement>(faceOrdinal, ip, s);
 
-          // Signed area magnitude of this interface and its outward area.
-          const double sign = FaceElement::area_sign(ip, s);
+          // Signed area magnitude of this interface.
           double aMag = 0.0;
-          double area[nDim];
-          double outwardArea[nDim];
-          for (int dim = 0; dim < nDim; ++dim) {
-            area[dim] = areaVec(ip, s, dim);
-            outwardArea[dim] = sign * area[dim];
-            aMag += area[dim] * area[dim];
+          for (int dim = 0; dim < spatialDim; ++dim) {
+            aMag += areaVec(ip, s, dim) * areaVec(ip, s, dim);
           }
-          aMag = Kokkos::sqrt(aMag) * sign;
+          aMag = Kokkos::sqrt(aMag) * FaceElement::area_sign(ip, s);
 
           // 1/L = sum_faceNodes dN/dx_j A_j / |A|
           double inverseLength = 0.0;
           for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
             const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-            for (int dim = 0; dim < nDim; ++dim) {
-              inverseLength += dndx(ip, node, dim) * area[dim];
+            for (int dim = 0; dim < spatialDim; ++dim) {
+              inverseLength += dndx(ip, node, dim) * areaVec(ip, s, dim);
             }
           }
           inverseLength /= aMag;
 
-          // Open pressure: static, or total where the flow enters if requested.
-          const double pOpenBip = open_pressure_bip<nDim>(
-            pBcBip, totalPressureFactorBip, rhoBip, uBip, outwardArea);
+          // lambda |A|
+          const double penalty =
+            penaltyFactor * conductivity * inverseLength * aMag;
 
-          // lambda |A| / tau
-          const double penalty = penaltyFactor * inverseLength * aMag;
+          // intFlux = -k dT/dx_j A_j + lambda (T_bip - Tspec_bip) |A|
+          double intFlux = penalty * (temperatureBip - temperatureBcBip);
 
-          double mdot = tau * penalty * (pBip - pOpenBip);
-          for (int j = 0; j < nDim; ++j) {
-            mdot += massFlux[j] * area[j];
-          }
-
-          // element-based gradient
           for (int node = 0; node < nodesPerElement; ++node) {
-            double lhsfac = 0.0;
-            for (int j = 0; j < nDim; ++j) {
-              lhsfac -= dndx(ip, node, j) * area[j];
+            double dndxDotArea = 0.0;
+            for (int dim = 0; dim < spatialDim; ++dim) {
+              dndxDotArea += dndx(ip, node, dim) * areaVec(ip, s, dim);
             }
-            lhs[nearestNode * nodesPerElement + node] += lhsfac;
+            intFlux -= conductivity * dndxDotArea * nodalTemperature[node];
+
+            // element-based gradient
+            lhs[nearestNode * nodesPerElement + node] -=
+              conductivity * dndxDotArea;
           }
 
           // face-based penalty
@@ -273,7 +240,7 @@ void assemble_open_continuity(
           }
 
           // residual
-          rhs[nearestNode] -= mdot / tau;
+          rhs[nearestNode] -= intFlux;
         }
       }
 
@@ -285,42 +252,34 @@ void assemble_open_continuity(
 } // namespace
 
 
-AssembleContinuityScsOpenAlg::
-AssembleContinuityScsOpenAlg(
+AssembleDiffusionScsPenaltyWallAlg::
+AssembleDiffusionScsPenaltyWallAlg(
   stk::mesh::BulkData& bulk,
   stk::mesh::Part* part,
   LinearSystem& linsys,
   stk::mesh::Field<double>& coordinates,
-  stk::mesh::Field<double>& density,
-  stk::mesh::Field<double>& velocity,
-  stk::mesh::Field<double>& pressure,
-  stk::mesh::Field<double>& pressureBc,
-  stk::mesh::Field<double>& totalPressureFactor,
-  stk::mesh::Field<double>& dpdx,
-  const TimeState& timeState,
+  stk::mesh::Field<double>& temperature,
+  stk::mesh::Field<double>& temperatureBc,
+  stk::mesh::Field<double>& conductivity,
   const double penaltyFactor)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
-    density_(density),
-    velocity_(velocity),
-    pressure_(pressure),
-    pressureBc_(pressureBc),
-    totalPressureFactor_(totalPressureFactor),
-    dpdx_(dpdx),
-    timeState_(timeState),
+    temperature_(temperature),
+    temperatureBc_(temperatureBc),
+    conductivity_(conductivity),
     penaltyFactor_(penaltyFactor)
 {
   // nothing to do
 }
 
 void
-AssembleContinuityScsOpenAlg::initialize_connectivity()
+AssembleDiffusionScsPenaltyWallAlg::initialize_connectivity()
 {
   linsys_.build_face_elem_to_node_graph(partVec_);
 }
 
 void
-AssembleContinuityScsOpenAlg::execute()
+AssembleDiffusionScsPenaltyWallAlg::execute()
 {
   dispatch_face_element();
 }
@@ -328,7 +287,7 @@ AssembleContinuityScsOpenAlg::execute()
 
 template <typename FaceTraits, typename ElemTraits>
 void
-AssembleContinuityScsOpenAlg::execute_face_element(
+AssembleDiffusionScsPenaltyWallAlg::execute_face_element(
   const stk::mesh::Selector& selector)
 {
   using FaceElement = typename FaceTraits::Scs;
@@ -343,40 +302,24 @@ AssembleContinuityScsOpenAlg::execute_face_element(
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto densityData =
-    density_.data<
+  auto temperatureData =
+    temperature_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto velocityData =
-    velocity_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto pressureData =
-    pressure_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto pressureBcData =
-    pressureBc_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto totalPressureFactorData =
-    totalPressureFactor_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto dpdxData =
-    dpdx_.data<
+  auto temperatureBcData =
+    temperatureBc_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
   // Device-callable view of the linear system, valid after finalize().
   auto linsysHandle = linsys_.device_handle();
 
-  const double tau = timeState_.timeStep;
+  auto conductivityData =
+    conductivity_.data<
+      stk::mesh::ReadOnly,
+      DeviceSpace>();
+
   const double penaltyFactor = penaltyFactor_;
 
   // Get the face bucket IDs of the selected faces.
@@ -411,18 +354,14 @@ AssembleContinuityScsOpenAlg::execute_face_element(
         bucketIds.get<ExecSpace>(
           team.league_rank());
 
-      assemble_open_continuity<FaceElement, Element>(
+      assemble_face_flux<FaceElement, Element>(
         team,
         ngpMesh,
         coordinatesData,
-        densityData,
-        velocityData,
-        pressureData,
-        pressureBcData,
-        totalPressureFactorData,
-        dpdxData,
+        temperatureData,
+        temperatureBcData,
+        conductivityData,
         linsysHandle,
-        tau,
         penaltyFactor,
         bucketId);
     });
