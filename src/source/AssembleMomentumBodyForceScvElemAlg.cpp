@@ -99,7 +99,6 @@ void assemble_element_body_force(
 
       // Element residual, spatialDim rows per node; the force adds no lhs.
       constexpr int numRows = nodesPerElement * spatialDim;
-      double lhs[numRows * numRows] = {};
       double rhs[numRows] = {};
 
       for (int ip = 0; ip < Element::numScvIp; ++ip) {
@@ -107,7 +106,7 @@ void assemble_element_body_force(
       }
 
       // Add the element contribution into the linear system.
-      linsys.template sum_into<nodesPerElement, spatialDim>(nodes, lhs, rhs);
+      linsys.template sum_into_rhs<nodesPerElement, spatialDim>(nodes, rhs);
     });
 }
 

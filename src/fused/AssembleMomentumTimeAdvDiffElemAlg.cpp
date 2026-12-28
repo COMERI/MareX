@@ -213,8 +213,7 @@ void assemble_element_momentum_time_adv_diff(
           nodalPressure, nodalGjpLagged, massFlux);
 
         momentum_advection_ip<ScsElement>(
-          ip, scsShapeFcn, areaVec, massFlux, nodalVelocityNp1, nodalPressure,
-          lhs, rhs);
+          ip, scsShapeFcn, areaVec, massFlux, nodalVelocityNp1, lhs, rhs);
 
         momentum_diffusion_ip<ScsElement>(
           ip, scsShapeFcn, dndx, areaVec, divUScaling, nodalViscosity,

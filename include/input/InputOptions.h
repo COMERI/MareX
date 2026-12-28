@@ -40,10 +40,11 @@ struct LinearSolverOptions
 
 struct EquationSystemOptions
 {
-  std::string type;            // HeatConduction, LowMachEOM or MomentumEOM
+  std::string type;            // HeatConduction or LowMachEOM
   std::string name;
   int maxIterations = 1;
   double convergenceTolerance = 1.0e-5;
+  bool solveContinuity = true;  // LowMachEOM; false keeps the initial pressure
 };
 
 struct InitialConditionOptions
@@ -52,6 +53,7 @@ struct InitialConditionOptions
   std::vector<std::string> targetNames;
   std::map<std::string, double> values;  // field name to constant value
   std::map<std::string, std::vector<double>> vectorValues;  // field name to components
+  std::map<std::string, std::string> userFunctions;  // field name to user function name
 };
 
 struct MaterialPropertyOptions
@@ -85,6 +87,12 @@ struct InflowBoundaryConditionOptions
   std::vector<std::string> targetNames;
   std::vector<double> velocity;  // specified velocity; empty: the user function
   std::map<std::string, std::string> userFunctions;  // dof to user function name
+};
+
+struct SymmetryBoundaryConditionOptions
+{
+  std::string name;
+  std::vector<std::string> targetNames;
 };
 
 struct OutputOptions
@@ -127,6 +135,7 @@ struct RealmOptions
   std::vector<WallBoundaryConditionOptions> wallBoundaryConditions;
   std::vector<OpenBoundaryConditionOptions> openBoundaryConditions;
   std::vector<InflowBoundaryConditionOptions> inflowBoundaryConditions;
+  std::vector<SymmetryBoundaryConditionOptions> symmetryBoundaryConditions;
   OutputOptions output;
   SolutionNormOptions solutionNorm;
   TimeStepControlOptions timeStepControl;

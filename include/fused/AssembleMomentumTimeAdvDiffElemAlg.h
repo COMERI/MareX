@@ -23,8 +23,7 @@ struct TimeState;
 class LinearSystem;
 
 // Assembles the momentum time term rho du_i/dt (backward Euler, SCV),
-// advection and pressure mdot u_i + p A_i and diffusion -tau_ij A_j (SCS) in
-// one element pass into the 3x3 block system, residual form: one gather and
+// advection mdot u_i and diffusion -tau_ij A_j (SCS) in one element pass into the 3x3 block system, residual form: one gather and
 // one sum_into per element. The per-ip physics are the helpers mass_flux_ip,
 // momentum_advection_ip, momentum_diffusion_ip and momentum_time_ip; the mass
 // flow comes from the lagged velocity and G p and the current pressure. The

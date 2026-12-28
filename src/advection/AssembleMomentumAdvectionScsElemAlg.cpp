@@ -169,8 +169,7 @@ void assemble_element_momentum_advection(
           nodalPressure, nodalGjpLagged, massFlux);
 
         momentum_advection_ip<Element>(
-          ip, shapeFcn, areaVec, massFlux, nodalVelocity, nodalPressure, lhs,
-          rhs);
+          ip, shapeFcn, areaVec, massFlux, nodalVelocity, lhs, rhs);
       }
 
       // Add the element contribution into the linear system.

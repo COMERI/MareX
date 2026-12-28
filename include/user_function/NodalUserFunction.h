@@ -16,7 +16,8 @@
 
 // Named user functions (exact solutions) evaluated at the nodes on the
 // device, one per (dof, name) pair. Known pairs: (temperature,
-// steady_3d_thermal).
+// steady_3d_thermal), (velocity, poiseuille_pipe), (pressure,
+// poiseuille_pipe).
 
 namespace mare{
 

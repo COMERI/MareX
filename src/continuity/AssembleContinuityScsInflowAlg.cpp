@@ -128,7 +128,6 @@ void assemble_inflow_continuity(
                                areaVec);
 
       // Face residual; the specified flow adds no lhs.
-      double lhs[nodesPerFace * nodesPerFace] = {};
       double rhs[nodesPerFace] = {};
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
@@ -156,7 +155,7 @@ void assemble_inflow_continuity(
       }
 
       // Add the face contribution into the linear system.
-      linsys.template sum_into<nodesPerFace>(nodes, lhs, rhs);
+      linsys.template sum_into_rhs<nodesPerFace>(nodes, rhs);
     });
 }
 

@@ -142,6 +142,20 @@ main()
                       "preconditioner: jacobi\n    preconditioner_update: hold"),
                  "preconditioner_update must be keep, reuse or recompute");
 
+  check_rejected(with("- HeatConduction:", "- HeatConduction:\n            solve_continuity: no"),
+                 "unknown key 'solve_continuity'");
+
+  // Prescribed pressure: a user-function initial condition, continuity not
+  // solved.
+  const mare::SimulationOptions pipe =
+    mare::parse_input_file(std::string(MARE_SOURCE_DIR) + "/tests/integrated/cvfemPipePrescribedPressure/cvfemPipePrescribedPressure.i");
+  const mare::RealmOptions& pipeRealm = pipe.realms[0];
+  check(!pipeRealm.systems[0].solveContinuity, "solve_continuity: no");
+  check(pipeRealm.initialConditions.size() == 2
+          && pipeRealm.initialConditions[1].userFunctions.at("pressure")
+               == "poiseuille_pipe",
+        "user-function initial pressure");
+
   // Preconditioner update: keep by default, for every preconditioner.
   const mare::SimulationOptions relaxation =
     mare::parse_input_string(minimal);

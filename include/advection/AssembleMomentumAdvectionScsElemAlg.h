@@ -22,12 +22,11 @@ struct TimeState;
 
 class LinearSystem;
 
-// Advection and pressure flux of momentum, mdot u_i + p A_i, at each SCS ip
-// into the 3x3 block system in residual form, u central. The mass flow
+// Advection flux of momentum, mdot u_i, at each SCS ip into the 3x3 block
+// system in residual form, u central. The mass flow
 // mdot = (rho u_j - tau (dp/dx_j - G_j p)) A_j is computed on the fly from
 // the lagged velocity and G p and the current pressure, so it is the one
-// continuity last satisfied; it is held fixed in the matrix and the pressure
-// is explicit.
+// continuity last satisfied; it is held fixed in the matrix.
 class AssembleMomentumAdvectionScsElemAlg
   : public TopologyDispatch<AssembleMomentumAdvectionScsElemAlg, SolverAlgorithm>
 {

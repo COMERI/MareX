@@ -832,10 +832,10 @@ The application uses two field drivers.  The realm fills the dual nodal
 volume in \texttt{compute\_geometry} with a
 \texttt{ComputeNodalVolumeDriver} holding
 \texttt{ComputeNodalVolumeScvElemAlg}, registered on every interior part,
-and returns it from \texttt{dual\_nodal\_volume()}.  The heat conduction
-system owns a \texttt{ComputeNodalGradScalarDriver} for the projected
-nodal gradient \texttt{dtdx} (Section~\ref{sec:heatgrad}), registered on
-the interior parts and the wall sideblocks.  The unit tests register the topology root parts:
+and returns it from \texttt{dual\_nodal\_volume()}.  Continuity owns a
+\texttt{ComputeNodalGradScalarDriver} for the projected pressure gradient
+\texttt{dpdx} (Section~\ref{sec:gradp}), registered on the interior parts and
+the boundary sideblocks.  The unit tests register the topology root parts:
 \begin{lstlisting}
 ComputeNodalGradScalarDriver gradDriver(bulk, gradT);
 
@@ -1337,6 +1337,18 @@ kernel aborts if a column is not in the row's graph, which catches a
 missing connection.  The handle is valid between
 \texttt{zero()} and \texttt{load\_complete()}.
 
+A contribution with no matrix entries uses
+\begin{lstlisting}
+sum_into_rhs<nodesPerElement, numDof = 1>(nodes, rhs)
+\end{lstlisting}
+which adds \texttt{rhs} the same way and leaves the matrix alone.  The
+pressure algorithms, the momentum body force, the manufactured heat source
+and the inflow continuity algorithm use it.  It matters: with
+\texttt{sum\_into} and a zero matrix, a separate interior pressure algorithm
+raised the momentum assembly time by 48\% (Tet4) and 15\% (Tet10) over the
+pressure inside the fused kernel; with \texttt{sum\_into\_rhs} by 6\% and
+1\%.
+
 \subsubsection{Copies between STK and Tpetra}\label{sec:copyback}
 
 \texttt{copy\_tpetra\_to\_stk(x, field)} is a device kernel over the row
@@ -1639,11 +1651,9 @@ Test & Preconditioner & Update \\
 Gauss--Seidel & \texttt{keep} \\
 \texttt{cvfemHCMMSConvTet4}, \texttt{Tet10} (steady) & MueLu &
 \texttt{keep} \\
-\texttt{cvfemPoiseuillePipeSteadyStateTet4}, \texttt{Tet10} (steady
-momentum) & Jacobi & \texttt{keep} \\
-\texttt{cvfemPoiseuillePipeTransientTet4} (low Mach) & symmetric
-Gauss--Seidel (momentum), MueLu (continuity) & \texttt{reuse},
-\texttt{keep} \\
+duct and pipe tests: momentum & symmetric Gauss--Seidel & \texttt{reuse} \\
+duct and pipe tests: continuity & MueLu & \texttt{keep} \\
+\texttt{cvfemPipePrescribedPressure} tests: momentum & Jacobi & \texttt{keep} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1655,10 +1665,8 @@ while symmetric Gauss--Seidel and MueLu change the first-iteration
 residual norm with the decomposition (the norm is coupled to the linear
 tolerance, $10^{-5}$).  \texttt{gauss\_seidel} is accepted but not
 tested.  MueLu on the $3\times3$ momentum system works but is not in a
-test: on the pipe it takes 8 (Tet4) and 28 (Tet10) GMRES iterations
-against Jacobi's 87 and 319, and its Tet10 norms change by $2\times10^{-6}$
-relative between 1 and 2 ranks, above the pipe tests' $10^{-8}$
-(Section~\ref{sec:momentum}).
+test: for diffusion alone on the pipe it takes 8 (Tet4) and 28 (Tet10) GMRES
+iterations against Jacobi's 87 and 319.
 
 \section{Heat Conduction}\label{sec:heat}
 
@@ -1889,7 +1897,6 @@ Field & Rank, size & Role \\
 \texttt{temperature\_bc} & node, 1 & $T_w$ on weak-temperature walls \\
 \texttt{heat\_transfer\_coefficient} & node, 1 & $h_c$ on convection walls \\
 \texttt{reference\_temperature} & node, 1 & $T^{\infty}$ on convection walls \\
-\texttt{dtdx} & node, $d$ & projected nodal gradient (application) \\
 \texttt{linear\_system\_local\_ids} & node, 2 (int) & row and column local ids \\
 \bottomrule
 \end{tabular}
@@ -1937,30 +1944,6 @@ for (step = 1; step <= numSteps; ++step) {
 \end{lstlisting}
 The old state is set by a device copy at the end of each step; it is a
 device write, so no synchronization is needed.
-
-\subsection{Projected nodal gradient}\label{sec:heatgrad}
-
-The application computes the nodal gradient $\nabla T$ into \texttt{dtdx}
-(a vector field on the interior parts, written as a vector,
-\texttt{set\_field\_output\_type} \texttt{VECTOR\_3D}) with the SCS form of
-Section~\ref{sec:scs}, lumped by the dual nodal volume.  No kernel reads it
-yet; it is the gradient later terms (stabilization, advection) will use.
-\begin{lstlisting}
-INTERIOR  ComputeNodalGradScalarScsElemAlg      temperature      each block
-WALL      ComputeNodalGradScalarScsBoundaryAlg  temperature_bc   weak-temperature walls
-WALL_HF   ComputeNodalGradScalarScsBoundaryAlg  temperature      convection, adiabatic
-\end{lstlisting}
-The boundary closure reads the value the wall imposes: the specified
-temperature where it is weak, the solution where the wall gives a flux.
-The driver keeps one algorithm per type and class, and a later
-registration only adds its part, so the two fields need the two types.
-Every exposed face must be in some wall: a face in none gets no closure,
-and the gradient at its nodes is wrong.
-
-It is computed once before the first solve and after every update, from
-the base's \texttt{post\_update()} hook (Section~\ref{sec:eqsys}), and
-timed as \texttt{misc}.  The output at time 0 is written before the first
-solve, so it holds the zero fill.
 
 \subsection{Verification}\label{sec:heatverify}
 
@@ -2114,25 +2097,29 @@ algorithm then call it.  Advection, for example, is
 needs the mass flow at each SCS integration point, and upwinding variants
 are separate helpers chosen by the algorithm at registration.
 
-\section{Momentum (Steady Stokes)}\label{sec:momentum}
+\section{Momentum}\label{sec:momentum}
 
-Momentum is the first block system and the start of the low-Mach
-equations (Section~\ref{sec:lowmach}).  On its own (\texttt{MomentumEOM})
-it solves
+Momentum is the first block system, one of the low-Mach equations
+(Section~\ref{sec:lowmach}).  It solves
 \[
--\nabla\cdot\boldsymbol{\tau} = \mathbf{f},
+\frac{\partial \rho u_i}{\partial t}
+ + \frac{\partial \rho u_j u_i}{\partial x_j}
+ + \frac{\partial p}{\partial x_i}
+ - \frac{\partial \tau_{ij}}{\partial x_j} = f_i,
 \qquad
 \tau_{ij} = \mu\left(\frac{\partial u_i}{\partial x_j}
  + \frac{\partial u_j}{\partial x_i}\right)
  - \frac{2}{3}\mu\,\frac{\partial u_k}{\partial x_k}\,\delta_{ij},
 \]
-with a constant body force $\mathbf{f}$ in place of the pressure gradient.
-The three components are one monolithic $3\times3$ block system
-(\texttt{numDof} = 3, Section~\ref{sec:linsys}), assembled in residual form
-and solved for the velocity increment like heat conduction.  Pure Stokes
-is a stepping stone, not a kept capability: the same verification case
-stays valid when advection and continuity are added, because its exact
-solution also solves the full equations.
+with an optional constant body force $\mathbf{f}$.  The three components are
+one monolithic $3\times3$ block system (\texttt{numDof} = 3,
+Section~\ref{sec:linsys}), assembled in residual form and solved for the
+velocity increment like heat conduction.  This section covers the viscous
+stress, the body force and the boundaries; the mass flow, advection,
+pressure and time term are in Section~\ref{sec:lowmach}.
+
+\emph{Stokes flow} is this system without the advection term.  It keeps the
+pressure, continuity and the pressure stabilization.
 
 \subsection{Equation systems}
 
@@ -2143,12 +2130,11 @@ every realm call to it (field registration, linear-system set-up,
 algorithms, boundary data, connectivity, \texttt{solve\_and\_update}, norm
 and timers).  It also holds a \texttt{ContinuityEquationSystem}
 (Section~\ref{sec:lowmach}); enthalpy joins later, each with its own
-linear system.  The input type \texttt{MomentumEOM} builds a
-\texttt{MomentumEquationSystem} on its own, with no continuity (steady
-Stokes).  \texttt{MomentumEquationSystem}:
+linear system.  Momentum is not an input type of its own.
+\texttt{MomentumEquationSystem}:
 \begin{itemize}
 \item \emph{Terms:} \texttt{pde\_contributions: velocity}, here
-\texttt{diffusion} or \texttt{body\_force} (the low-Mach terms are in
+\texttt{diffusion} and \texttt{body\_force} (the others are in
 Section~\ref{sec:lowmach}); \texttt{body\_force} needs
 \texttt{source\_term\_parameters: velocity} with three values.
 \item \emph{Fields:} \texttt{velocity} (two states, vector),
@@ -2170,6 +2156,7 @@ Term or boundary & Class & Type \\
 wall, inflow & \texttt{AssembleMomentumPenaltyVelocityScsAlg} &
 \texttt{WALL}, \texttt{INFLOW} \\
 open & \texttt{AssembleMomentumDiffusionScsOpenAlg} & \texttt{OPEN} \\
+symmetry & \texttt{AssembleMomentumScsSymmetryAlg} & \texttt{SYMMETRY} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2200,8 +2187,8 @@ The kernel was checked against Mare-Nalu's
 
 \texttt{AssembleMomentumBodyForceScvElemAlg} adds $f_i V_s$ to the
 right-hand side of the node of each SCV through
-\texttt{vector\_source\_ip}; the force is constant, so there is no lhs and
-no shape-function table.
+\texttt{vector\_source\_ip} and \texttt{sum\_into\_rhs}; the force is
+constant, so there is no lhs and no shape-function table.
 
 \subsection{Wall and inflow: weak velocity}\label{sec:weakvelocity}
 
@@ -2210,7 +2197,7 @@ MareX has no Dirichlet rows: every specified value is imposed weakly.
 \texttt{WALL} and \texttt{INFLOW}) is the vector form of the wall-temperature penalty
 (Section~\ref{sec:heat}): at each face ip, for each component,
 \[
-F_i = \dot m\,u_i^{\mathrm{bc}} + pA_i - \tau_{ij}A_j
+F_i = \dot m\,u_i^{\mathrm{bc}} - \tau_{ij}A_j
 + \lambda\,(u_i - u_i^{\mathrm{bc}})\,|\mathbf{A}|,
 \qquad
 \dot m = (\rho u_j^{\mathrm{mass}})A_j,\quad
@@ -2248,10 +2235,8 @@ and an inflow keeps both values: an inflow that took the wall's zero there
 would lose mass in proportion to the mesh spacing.  Continuity imposes the
 same $\dot m$ at walls (zero) and inflows, right-hand side only
 (\texttt{AssembleContinuityScsInflowAlg}, face only), so the total mass flow
-is the specified one.  The pressure
-$p$ is the solution at the face, explicit; it closes the pressure flux of
-the interior advection, so momentum without advection takes a zero field
-(\texttt{pressure\_bc\_zero}).  Mare-Nalu imposes
+is the specified one.  The pressure flux $pA_i$ is assembled separately
+(Table~\ref{tab:pressure}).  Mare-Nalu imposes
 momentum walls strongly (Dirichlet rows); this is a deliberate departure.
 
 \subsection{Open boundary}
@@ -2295,7 +2280,8 @@ two directions of flow; $p_{\mathrm{bip}}$ enters in three places:
 \item the penalty in $\dot m$, $\tau\lambda|\mathbf{A}|(p_{\mathrm{ip}} -
 p_{\mathrm{bip}})$ (Section~\ref{sec:lowmach});
 \item the boundary closure of the projected gradient, $p_{\mathrm{bip}}A_j$;
-\item the pressure force in momentum, $p_{\mathrm{bip}}A_i$.
+\item the pressure flux in momentum, $p_{\mathrm{bip}}A_i$
+(\texttt{AssembleMomentumPressureScsOpenAlg}).
 \end{itemize}
 \begin{figure}[htb]
 \centering
@@ -2339,18 +2325,37 @@ $\frac{2}{3}\mu(\nabla\cdot\mathbf{u})|\mathbf{A}|$), and adds the same
 scalar to every component, so the tangential projection leaves a residue.
 It is harmless by default, since the scaling is 0.
 
+\subsection{Symmetry planes}\label{sec:symmetry}
+
+A symmetry plane carries no mass and no tangential stress; only the normal
+stress acts on it.  \texttt{AssembleMomentumScsSymmetryAlg} (face:element,
+\texttt{SYMMETRY}) assembles the normal part of the viscous flux, the
+complement of the open boundary's projection:
+\[
+F_i = n_i n_l F_l,\qquad
+F_l = -\mu\left(\frac{\partial u_l}{\partial x_j}
+ + \frac{\partial u_j}{\partial x_l}\right)A_j
+ + \frac{2}{3}\mu\,(\nabla\cdot\mathbf{u})A_l,
+\]
+implicit in the first two parts; the dilatation part lies along $\mathbf{n}$,
+so unlike at an open boundary it stays (explicit, scaled by
+\texttt{divU\_stress\_scaling}).  There is no penalty: $u_n = 0$ follows from
+the mass flow, which is zero there because continuity assembles nothing on
+the plane.  The pressure flux is that of a wall (Table~\ref{tab:pressure}),
+and $G_jp$ is closed with the pressure itself.
+
 \subsection{Verification: Poiseuille pipe}
 
 The pipe of Mare-Nalu's laboratory case (axis $z$ from 0 to 0.2, radius
-$R = 0.01$, $\mu = 10^{-3}$): open ends with the pressure drop of 40 as a
-body force $f_z = 200$, a no-slip wall.  The exact solution is
+$R = 0.01$, $\mu = 10^{-3}$, $\rho = 1$): open ends at pressures of 40 and 0
+and a no-slip wall.  With $G = -\partial p/\partial z = 200$ the exact
+solution is
 \[
-u_z = \frac{f_z}{4\mu}\left(R^2 - x^2 - y^2\right),\qquad u_x = u_y = 0,
+u_z = \frac{G}{4\mu}\left(R^2 - x^2 - y^2\right),\qquad u_x = u_y = 0,
 \]
 5 on the axis, the user function \texttt{poiseuille\_pipe}
 (\texttt{PoiseuillePipeVelocity}, three components).  Advection is zero for
-this profile and the pressure drop replaces the force once continuity is
-in, so the case stays exact for the full low-Mach equations.
+this profile, so it is exact for Stokes and Navier--Stokes flow alike.
 
 \paragraph{Meshes.}  \texttt{mesh/3d\_tet4\_pipe\_snapped.exo} (77,952 Tet4,
 14,905 nodes) is Mare-Nalu's laboratory mesh (\texttt{3d\_tet4\_pipe.exo},
@@ -2364,34 +2369,57 @@ and every element keeps at least 0.93 of its original $\det J$, so the
 interior needs no smoothing.  The meshes were made by a one-off converter
 that is not kept.
 
-\paragraph{Results.}  Two nonlinear iterations (the first solves, the
-second finds $|R|$ below $10^{-12}$), GMRES with Jacobi, tolerance $10^{-8}$:
+\paragraph{Results.}  Stokes flow
+(\texttt{[lumped\_time, diffusion, pressure]}), marched from rest to steady
+state with a growing step (first step $10^{-4}$, change factor 1.25, target
+Courant number 50):
 \begin{center}
 \small
-\begin{tabular}{lrrlll}
+\begin{tabular}{lrlll}
 \toprule
-Mesh & nodes & GMRES its & $L_\infty$ & $L_1$ & $L_2$ \\
+Mesh & nodes & $L_\infty$ & $L_1$ & $L_2$ \\
 \midrule
-Tet4 & 14,905 & 87 & $9.33\times10^{-2}$ & $3.95\times10^{-2}$ &
+Tet4 & 14,905 & $9.33\times10^{-2}$ & $3.97\times10^{-2}$ &
 $3.84\times10^{-2}$ \\
-Tet10 & 111,542 & 322 & $1.99\times10^{-3}$ & $5.78\times10^{-4}$ &
+Tet10 & 111,542 & $2.00\times10^{-3}$ & $5.96\times10^{-4}$ &
+$5.80\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+On the same elements Tet10 is 47 ($L_\infty$) to 67 ($L_1$) times more
+accurate.  The profile is quadratic, which Tet10 represents exactly, so its
+error is that of the wall geometry and the open ends; Tet4 carries its full
+$O(h^2)$ error.  Tet4 is the test \texttt{cvfemPipePressureDropStokesTet4}; Tet10
+is too slow for the test suite (275 s on 8 ranks).
+
+\paragraph{Prescribed pressure.}  \texttt{cvfemPipePrescribedPressure} solves
+the same flow with the exact pressure $p = G(L - z)$, $L = 0.2$, as the initial
+condition and \texttt{solve\_continuity: no} (Section~\ref{sec:lowmach}).
+Momentum, \texttt{[diffusion, pressure]}, is then linear and steady, and one
+solve gives the answer (GMRES with Jacobi, tolerance $10^{-8}$):
+\begin{center}
+\small
+\begin{tabular}{lrlll}
+\toprule
+Mesh & GMRES its & $L_\infty$ & $L_1$ & $L_2$ \\
+\midrule
+Tet4 & 87 & $9.33\times10^{-2}$ & $3.95\times10^{-2}$ &
+$3.84\times10^{-2}$ \\
+Tet10 & 322 & $1.99\times10^{-3}$ & $5.78\times10^{-4}$ &
 $5.72\times10^{-4}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-On the same elements Tet10 is 47 ($L_\infty$) to 68 ($L_1$) times more
-accurate.  The profile is quadratic, which Tet10 represents exactly, so its
-error is that of the wall geometry and the open ends; Tet4 carries its full
-$O(h^2)$ error.  The geometry matters: on the faceted wall, Tet10 with only
-the edge midpoints projected gives $L_2 = 4.4\times10^{-3}$, and with
-straight edges $8.1\times10^{-2}$, worse than Tet4.  Tet4 itself is about
-1.5 times worse on the snapped mesh than on the faceted one
-($L_2$ $2.60\times10^{-2}$); on the faceted mesh the wall error partly
-cancels the discretization error.
+It checks the viscous stress, the three pressure algorithms, the open boundary
+and the weak wall on both elements, not continuity or the pressure
+stabilization.
 
-MueLu (Section~\ref{sec:linsolver}) needs 8 and 28 iterations; Tet10 on 1
-and 2 ranks takes 27.7 and 11.8 s against Jacobi's 32.7 and 17.8 s.  The
-tests keep Jacobi, which does not depend on the partition.
+The geometry matters.  With diffusion and a body force of 200 in place of
+the pressure, Tet10 with only the wall edge midpoints projected gives $L_2 =
+4.4\times10^{-3}$, and with straight edges $8.1\times10^{-2}$, worse than
+Tet4.  Tet4 itself is about 1.5 times worse on the snapped mesh than on the
+faceted one ($L_2$ $2.60\times10^{-2}$), where the wall error partly cancels
+the discretization error.
 
 \section{Low-Mach Flow}\label{sec:lowmach}
 
@@ -2412,15 +2440,17 @@ on the device; nothing is stored at integration points.
 \subsection{Systems and terms}
 
 \texttt{LowMachEquationSystem} owns a \texttt{MomentumEquationSystem} and a
-\texttt{ContinuityEquationSystem}; continuity is always present, and a
-momentum-only solve is the separate input type \texttt{MomentumEOM}.
+\texttt{ContinuityEquationSystem}; both are always present.
 \begin{itemize}
 \item \emph{Momentum terms} (\texttt{pde\_contributions: velocity}):
 \texttt{time}, \texttt{lumped\_time}, \texttt{advection},
-\texttt{diffusion}, \texttt{body\_force}, and the fused
+\texttt{diffusion}, \texttt{pressure}, \texttt{body\_force}, and the fused
 \texttt{time\_advection\_diffusion} and
 \texttt{lumped\_time\_advection\_diffusion}.  A fused term counts as each
-of its terms and each term appears at most once.
+of its terms and each term appears at most once.  Navier--Stokes flow is
+\texttt{[lumped\_time\_advection\_diffusion, pressure]}, Stokes flow
+\texttt{[lumped\_time, diffusion, pressure]}.  Without \texttt{pressure} the
+log carries a warning and no pressure flux is assembled anywhere.
 \item \emph{Continuity terms} (\texttt{pde\_contributions: pressure}):
 \texttt{advection}.  Continuity requires MueLu (the constructor throws
 otherwise).
@@ -2430,8 +2460,16 @@ otherwise).
 \texttt{pressure\_bc} and \texttt{open\_total\_pressure\_factor}
 (continuity).
 \end{itemize}
-The pressure acts on momentum only through the advection flux and the wall
-pressure term, so a low-Mach momentum system needs an advection term.
+The time term belongs in every coupled flow: $\tau = \Delta t$ scales the
+pressure stabilization, so steady flows are marched in time.
+
+\paragraph{Prescribed pressure.}  With \texttt{solve\_continuity: no}
+(\texttt{LowMachEOM}; default \texttt{yes}) the continuity system is set up but
+never assembled or solved, so the pressure keeps its initial value, usually a
+user function (Section~\ref{sec:icprop}).  Everything else is unchanged: $G p$
+is recomputed each iteration (with a total open pressure it depends on the
+velocity) and the velocity projected, which does nothing while $G p$ is
+constant.
 
 \subsection{Mass flow on the fly}
 
@@ -2478,43 +2516,68 @@ on the face:element pair, with $p_{\mathrm{open}}$ from
 \texttt{use\_total\_pressure: yes} the total pressure
 $p_{\mathrm{bc}} - \frac{1}{2}\rho u_n^2$ where fluid is entrained.
 
-\subsection{Projected pressure gradient}
+\subsection{Projected pressure gradient}\label{sec:gradp}
 
 $G p$ (\texttt{dpdx}) is the lumped $L_2$ projection of the pressure
-gradient: the interior SCS integral of $p A_j$, closed on walls with the
-pressure itself (\texttt{ComputeNodalGradScalarScsBoundaryAlg}) and on open
+gradient: the interior SCS integral of $p A_j$, closed on walls, inflows and
+symmetry planes with the pressure itself (\texttt{ComputeNodalGradScalarScsBoundaryAlg}) and on open
 boundaries with $p_{\mathrm{open}}$
 (\texttt{ComputeNodalGradPressureScsOpenAlg}), divided by the dual volume.
-It is exact for a linear pressure.  It is not design order for Tet10; a
+It is timed as \texttt{misc}.  Every exposed face must be in some boundary
+condition: a face in none gets no closure, and the gradient at its nodes is
+wrong.  $G p$ is exact for a linear pressure.  It is not design order for Tet10; a
 consistent-mass projection (a linear solve) is an open item.
 
-\subsection{Momentum advection and pressure}
+\subsection{Momentum advection}
 
-\texttt{momentum\_advection\_ip} adds the flux $\dot m\,u_i + p\,A_i$ with
-central $u_i$ at the ip; the Jacobian is $\dot m N_c$ ($\dot m$ held
-fixed) and the pressure is explicit.  The flux is conservative: summed over
-a control volume it telescopes, and the advection term vanishes where
-$\dot m$ satisfies continuity and $u$ does not change along the flow.
-The pressure is a surface flux of its own, not a volume term built from
-$G_j p$.  The interior assembles it with advection, and each boundary closes
-it with an explicit $p\,A_i$ in whichever algorithm holds its normal
-stress: with the weak velocity at walls and inflows, with advection at an
-open boundary, and with the normal viscous stress at a symmetry plane
-(later).  A momentum equation without the advection term has no interior
-pressure flux, so its boundaries add none.
-\begin{itemize}
-\item \emph{Walls and inflows}
-(\texttt{AssembleMomentumPenaltyVelocityScsAlg},
-Section~\ref{sec:weakvelocity}): $p$ from the solution at the face.
-\item \emph{Open} (\texttt{AssembleMomentumAdvectionScsOpenAlg}): the
-open mass flow of continuity, penalty included.  Leaving, the boundary
+\texttt{momentum\_advection\_ip} adds the flux $\dot m\,u_i$ with central
+$u_i$ at the ip; the Jacobian is $\dot m N_c$ ($\dot m$ held fixed).  The flux
+is conservative: summed over a control volume it telescopes, and the term
+vanishes where $\dot m$ satisfies continuity and $u$ does not change along
+the flow.  At walls and inflows the advective flux is part of the weak
+velocity (Section~\ref{sec:weakvelocity}) and at symmetry planes it is zero.
+At an open boundary (\texttt{AssembleMomentumAdvectionScsOpenAlg}) $\dot m$
+is the open mass flow of continuity, penalty included.  Leaving, the boundary
 velocity is advected (implicit); entering, the normal velocity is $\dot
 m/(\rho|\mathbf{A}|)$ and the tangential part comes from
-\texttt{open\_velocity\_bc}.  The pressure term uses $p_{\mathrm{open}}$.
-\end{itemize}
+\texttt{open\_velocity\_bc}.
+
 There is no upwinding: stabilization will be residual based (NSO).  The
 central scheme is not diagonally dominant at large cell P\'eclet numbers,
 so the time term must dominate during a start-up (below).
+
+\subsection{Momentum pressure}\label{sec:pressure}
+
+The pressure is a surface flux of its own, $p\,A_i$, not a volume term built
+from $G_j p$.  It is assembled only by the algorithms in \texttt{pressure/},
+independent of advection and diffusion, so a flow without either still sees
+the pressure.  Exactly one of them acts at each location
+(Table~\ref{tab:pressure}); all are explicit and use
+\texttt{sum\_into\_rhs}.  The term \texttt{pressure} registers them in the
+interior and on every boundary.
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+Location & Algorithm that adds $p\,A_i$ & Pressure used \\
+\midrule
+interior & \texttt{AssembleMomentumPressureScsElemAlg} & \texttt{pressure} \\
+wall, inflow, symmetry & \texttt{AssembleMomentumPressureScsBoundaryAlg} &
+\texttt{pressure} \\
+open & \texttt{AssembleMomentumPressureScsOpenAlg} &
+$p_{\mathrm{open}}$ (from \texttt{pressure\_bc}) \\
+\bottomrule
+\end{tabular}
+\caption{The algorithm that owns the momentum pressure flux at each
+location.  Nodal values are interpolated to the integration point;
+\texttt{pressure} is the continuity solution.}
+\label{tab:pressure}
+\end{table}
+
+A fully fused momentum term can include the pressure later: the interior flux
+is the helper \texttt{momentum\_pressure\_ip}.  The separate interior
+algorithm would then not be registered.
 
 \subsection{Time term and fused algorithm}
 
@@ -2528,7 +2591,8 @@ functions) or consistent.  \texttt{AssembleMomentumTimeAdvDiffElemAlg}
 
 \subsection{Iteration}
 
-At initialization $G p$ is computed and the lagged fields copied.  Each
+Before the initial output (\texttt{initial\_work}) $G p$ is computed and the
+lagged fields copied.  Each
 nonlinear iteration solves momentum, then continuity, then copies the
 lagged fields, recomputes $G p$ and projects the velocity,
 \[
@@ -2539,20 +2603,17 @@ its convergence test are in Section~\ref{sec:eqsys}.
 
 \subsection{Verification: pipe start-up}
 
-\texttt{cvfemPoiseuillePipeTransient} starts the pipe of
-Section~\ref{sec:momentum} from rest, driven by open pressures of 40 and 0
-with no body force.
+\texttt{cvfemPipePressureDrop} starts the pipe of Section~\ref{sec:momentum}
+from rest, driven by open pressures of 40 and 0, with advection.
 \begin{itemize}
 \item \emph{Steady state.}  With static open pressures, runs at
 $\Delta t = 10^{-4}$ and $2\times10^{-4}$ reach a steady state by
 $t \approx 0.25$ with $\partial p/\partial z = -200$ along the whole pipe,
 a centreline velocity of 5.05 and norms $L_\infty$ 0.0965, $L_1$ 0.0407,
-$L_2$ 0.0396 ($\Delta t = 2\times10^{-4}$) against the steady Stokes case's
-0.0933, 0.0395, 0.0384.  The two steady solutions differ by 0.11\% RMS
-(0.8\% at most, at the inlet): the discrete equations differ by the central
-advection residual on unstructured tets, the pressure stabilization (which
-depends on $\tau = \Delta t$) and the inflow treatment, all of which vanish
-with $h$.
+$L_2$ 0.0396 ($\Delta t = 2\times10^{-4}$) against the Stokes case's
+0.0933, 0.0397, 0.0384.  The discrete equations differ by the central
+advection residual on unstructured tets and by the pressure stabilization
+(which depends on $\tau = \Delta t$); both vanish with $h$.
 \item \emph{Total pressure.}  With \texttt{use\_total\_pressure} the inlet
 draws from a reservoir at rest: the inflow is pushed toward a plug and the
 profile develops downstream, giving $\partial p/\partial z = -174$ and a
@@ -2582,9 +2643,40 @@ $10^{-4}$ and $2\times10^{-4}$ start cleanly.  Mare-Nalu starts at
 $10^{-4}$ and grows the step to a Courant number of 2.  With the matrix
 changing every step, momentum needs \texttt{reuse}: a kept SGS took 200
 iterations per solve at $2\times10^{-4}$, a recomputed one 6.
-\item \emph{Tet10.}  The Tet10 start-up is not registered: its momentum
-solve does not converge (consistent mass with central advection).
+\item \emph{Tet10.}  The impulsive start needs a very small first step: from
+$10^{-4}$ the run diverges, while from $10^{-5}$, growing by 1.25 per step to
+a Courant number of 50, 70 steps give $L_\infty$ $1.05\times10^{-2}$, $L_1$
+$1.28\times10^{-3}$ and $L_2$ $1.36\times10^{-3}$ (300 s on 8 ranks).  That is
+too slow for the test suite, so the duct below is the Tet10 test.
 \end{itemize}
+
+\subsection{Verification: duct with symmetry planes}\label{sec:duct}
+
+A $1\times2\times10$ duct: uniform inflow of 1 at one end, open at zero
+pressure at the other, walls at $y = \pm1$ and symmetry planes at
+$x = \pm0.5$, with $\rho = 10^{-3}$ and $\mu = 10^{-4}$.  The developed flow
+is that between two plates, $u_z = 1.5(1 - y^2)$ with $\partial p/\partial z =
+-3\times10^{-4}$.  After 100 adaptive steps (target Courant number 2), on
+the same 11,897 elements:
+\begin{center}
+\small
+\begin{tabular}{lrlll}
+\toprule
+Mesh & nodes & $\partial p/\partial z$ & \multicolumn{2}{c}{outlet $u_z$
+error, RMS and max} \\
+\midrule
+Tet4 & 2,662 & $-2.961\times10^{-4}$ & $1.7\times10^{-2}$ &
+$3.7\times10^{-2}$ \\
+Tet10 & 18,495 & $-3.0001\times10^{-4}$ & $1.7\times10^{-4}$ &
+$7.8\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+On the Tet10 mesh the normal velocity on the symmetry planes is at most
+$4\times10^{-4}$ away from the inflow.  \texttt{mesh/1x2x10\_tet4\_0p2\_ss6.exo}
+holds the vertices of \texttt{mesh/1x2x10\_tet10\_0p2\_ss6.exo}, with the same
+six side sets.  With walls on all four sides the developed profile is a
+series, not a quadratic, which makes these meshes a later verification case.
 
 \section{Application}\label{sec:app}
 
@@ -2744,13 +2836,17 @@ only), \texttt{automatic\_aura} (\texttt{no} only),
 \texttt{solver\_system\_specification}$\ast$ (dof to solver name),
 \texttt{systems}$\ast$ (list) \\
 \texttt{systems} entry & \texttt{HeatConduction:},
-\texttt{LowMachEOM:} or \texttt{MomentumEOM:} \texttt{name}$\ast$,
+or \texttt{LowMachEOM:} \texttt{name}$\ast$,
 \texttt{max\_iterations} (1), \texttt{convergence\_tolerance}
-($10^{-5}$) \\
+($10^{-5}$), \texttt{solve\_continuity} (\texttt{yes}; \texttt{LowMachEOM}
+only) \\
 \texttt{initial\_conditions} (list) & \texttt{constant}$\ast$ (its name),
 \texttt{target\_name}$\ast$, \texttt{value}$\ast$ (field to a number, or
 to a list of one value per component, e.g.\ \texttt{velocity: [0, 0, 0]})
-\\
+; or
+\texttt{user\_function}$\ast$ (its name), \texttt{target\_name}$\ast$,
+\texttt{user\_function\_name}$\ast$ (field to function name, e.g.\
+\texttt{pressure: poiseuille\_pipe}) \\
 \texttt{material\_properties} & \texttt{target\_name}$\ast$ (the interior
 parts), \texttt{specifications}: list of \texttt{name}, \texttt{type}
 (\texttt{constant} only), \texttt{value} \\
@@ -2772,7 +2868,9 @@ or \texttt{open\_boundary\_condition}$\ast$ (a name only),
 or \texttt{inflow\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{inflow\_user\_data}$\ast$
 (\texttt{velocity} (three numbers) or \texttt{user\_function\_name}
-(\texttt{velocity: poiseuille\_pipe}), exactly one) \\
+(\texttt{velocity: poiseuille\_pipe}), exactly one);
+or \texttt{symmetry\_boundary\_condition}$\ast$ (a name only),
+\texttt{target\_name}$\ast$, \texttt{symmetry\_user\_data} (empty) \\
 \texttt{solution\_norm} & \texttt{output\_frequency} (1),
 \texttt{file\_name} (\texttt{norms.dat}), \texttt{spacing} (12),
 \texttt{precision} (6; \texttt{percision} accepted),
@@ -2798,9 +2896,9 @@ only), \texttt{realms}$\ast$ \\
 
 The regression inputs (\texttt{tests/integrated/cvfemHC/cvfemHC.i} and its
 lumped twin) use every block and are the reference examples;
-\texttt{cvfemPoiseuillePipeSteadyState.i} is the momentum example (vector
-initial condition, body force, wall velocity, open boundaries) and
-\texttt{cvfemPoiseuillePipeTransient.i} the low-Mach example.  A new
+\texttt{cvfemDuctInflowTet10.i} is the low-Mach example (inflow, open, wall
+and symmetry boundaries) and \texttt{cvfemPipePressureDropStokes.i} the Stokes
+one.  A new
 capability extends the schema in the same way: a new key is added to its
 block's allowed list, and a Mare-Nalu key that is not implemented yet is
 accepted only with the value that matches the implemented behaviour.
@@ -2823,7 +2921,7 @@ realm report its timers.
 \begin{lstlisting}
 time = start_time
 for step = time_step_count + 1 .. time_step_count + termination_step_count:
-  if adaptive, after the first step: dt = min over realms
+  if adaptive: dt = min over realms       // from the current velocity
   time += dt
   for each realm: pre_timestep_work(time) // time-dependent boundary data
   for each realm: advance()               // nonlinear iterations
@@ -2853,17 +2951,19 @@ alternative when the copy matters.
 The time integrator owns a \texttt{TimeState} (the time step).  Realms and
 algorithms keep a reference and read it at each execution, so the time
 terms, $\tau$ in the mass flow, the projection and the Courant number use
-the same value.  With \texttt{time\_stepping\_type: adaptive} the first step
-is the input \texttt{time\_step}; before each later step every equation
-system may ask for a step (\texttt{compute\_adaptive\_time\_step}; no limit
+the same value.  With \texttt{time\_stepping\_type: adaptive}, at the top of
+every step, the first included, each equation system may ask for a step (\texttt{compute\_adaptive\_time\_step}; no limit
 by default) and the smallest is taken.  \texttt{LowMachEquationSystem} asks
 for
 \[
-\Delta t^{n+1} = \Delta t^n \min\left(f, \max\left(\frac{1}{f},
+\Delta t \leftarrow \Delta t\, \min\left(f, \max\left(\frac{1}{f},
 \frac{\mathrm{Co}_{target}}{\mathrm{Co}_{max}}\right)\right),
 \]
-with $\mathrm{Co}_{max}$ from the last step and $f$ the
-\texttt{time\_step\_change\_factor}.  The scheme is backward Euler.  Not yet
+with $\mathrm{Co}_{max}$ computed there from the current velocity and the
+current $\Delta t$ (the input \texttt{time\_step} at the first step), and $f$
+the \texttt{time\_step\_change\_factor}, the largest change per step.  With no
+flow $\Delta t$ is kept, so a start from rest takes the input step first.  A
+step can end above the target when the flow accelerates within it.  The scheme is backward Euler.  Not yet
 implemented: the time-level coefficients in \texttt{TimeState} and BDF2 (\texttt{second\_order\_accuracy: yes}, three
 states), as in Mare-Nalu.  Restart is not supported;
 \texttt{time\_step\_count} only offsets the step numbers.
@@ -2897,10 +2997,10 @@ reading, one per face:element pair.  They are resolved once, in
 boundary conditions throws.  Registering sideblocks rather than surfaces
 is what gives each solver algorithm a single face:element pair
 (Section~\ref{sec:solverdriver}).
-\item \emph{Open and inflow parts} are resolved the same way into
-\texttt{openSideBlocks\_} and \texttt{inflowSideBlocks\_}.  One owner map is shared by the kinds, so a
-sideblock named by a wall and an open condition also throws.  Later kinds
-(symmetry) get lists of their own.
+\item \emph{Open, inflow and symmetry parts} are resolved the same way into
+\texttt{openSideBlocks\_}, \texttt{inflowSideBlocks\_} and
+\texttt{symmetrySideBlocks\_}.  One owner map is shared by the kinds, so a
+sideblock named by a wall and an open condition also throws.
 \end{itemize}
 An unknown part name throws, naming the realm.
 
@@ -2918,7 +3018,7 @@ setup()                       before populate: metadata only
   setup_initial_conditions    InitialCondition objects
   setup_post_processing       SolutionNormPostProcessing fields
 initialize(startTime)         after populate: device work
-  populate_mesh               bulk data; coordinates sync_to_device
+  populate_mesh               bulk data; element and node counts to the log
   compute_geometry            dual nodal volume (device)
   evaluate_properties         MaterialProperty::execute (device)
   populate_initial_conditions InitialCondition::execute (device)
@@ -2927,8 +3027,8 @@ initialize(startTime)         after populate: device work
   setup_bc                    register_wall_bc, register_open_bc
   populate_boundary_data      BoundaryData::execute(startTime) (device)
   initialize_connectivity     graphs, LinearSystem::finalize
-  initial_work                initial-state quantities (Courant, Reynolds)
-  initialize_post_processing  norm file header
+  initial_work                initial-state quantities (G p, Courant, Reynolds)
+  initialize_post_processing  norm file header; initial exact and error fields
   create_output_mesh          output at the start time
 \end{lstlisting}
 The order follows from STK: fields are declared before populate and
@@ -2962,13 +3062,18 @@ appends to its file on rank 0 and logs a \texttt{Solution norm} line.
 \paragraph{Courant and cell Reynolds numbers.}
 \texttt{ComputeCourantReynoldsScsElemAlg} (\texttt{post\_processing/}) is
 owned by \texttt{LowMachEquationSystem}, which runs it in
-\texttt{initial\_work} and at the end of each \texttt{solve\_and\_update}.
+\texttt{initial\_work} for the initial output, at the top of each adaptive
+step to set $\Delta t$ (Section~\ref{sec:time}) and then in
+\texttt{pre\_timestep\_work} with that $\Delta t$, for the log and the output:
+the numbers are those the step is taken with.
 For the left and right nodes of each SCS interface, with
 $\Delta x = x_R - x_L$ and $u$ and $\nu = \mu/\rho$ the averages of their
 nodal values, $\mathrm{Co} = |u\cdot\Delta x|\,\Delta t/|\Delta x|^2$ and
 $\mathrm{Re} = |u\cdot\Delta x|/\nu$.  The element fields
 \texttt{element\_courant} and \texttt{element\_reynolds} hold the largest
-value in the element; their global min and max go to the log.
+value in the element; their global min and max go to the log before the
+solve.  They use the velocity at the start of the step, so in the output they
+are one step behind the velocity.
 
 The outer loop is the coupling loop over segregated systems; each system
 runs its own nonlinear iterations inside it
@@ -3034,6 +3139,7 @@ after populate:
   populate_boundary_data(startTime)         virtual, base: every boundary data
   initialize_connectivity()                 virtual, base: driver, finalize, solver
 each time step:
+  compute_adaptive_time_step()              virtual, no limit; if adaptive
   pre_timestep_work(time)                   virtual, base: time-dependent data
   solve_and_update()                        virtual, loop in the base
   provide_norm()                            base
@@ -3064,7 +3170,6 @@ for k < max_iterations:
   linsolver.solve(linsys, x, its)  // preconditioner kept, reused or rebuilt
   linsys.copy_tpetra_to_stk(x, increment)
   solution += increment            // field_axpy<DeviceSpace>
-  post_update()                    // virtual, empty in the base
 \end{lstlisting}
 Each iteration logs $|R|$, the scaled residual $|R|/|R_1|$ ($R_1$ the
 residual of the step's first iteration; for information, not used to judge
@@ -3089,11 +3194,7 @@ answer.
 
 \texttt{solve\_and\_update} is virtual so that a system can add work
 around the base loop (property updates, post-processing) without
-repeating it.  \texttt{post\_update()} is the hook for work after each
-update inside the loop.  \texttt{HeatCondEquationSystem} overrides
-\texttt{solve\_and\_update} to compute the projected nodal gradient before
-the first solve, then calls the base; its \texttt{post\_update} recomputes
-the gradient (Section~\ref{sec:heatgrad}).
+repeating it.
 
 \subsection{Coupled systems}
 
@@ -3134,7 +3235,7 @@ and each term appears at most once, so \texttt{lumped\_time\_diffusion} excludes
 the other three.
 \item \emph{\texttt{register\_nodal\_fields}:} \texttt{temperature} (two
 states), \texttt{tTmp} (the increment), \texttt{thermal\_conductivity},
-\texttt{density}, \texttt{specific\_heat} and \texttt{dtdx} on the
+\texttt{density} and \texttt{specific\_heat} on the
 interior parts, then
 \texttt{register\_solution("temperature", ...)}.
 \item \emph{\texttt{register\_wall\_bc\_fields}:} per sideblock, by wall
@@ -3161,8 +3262,7 @@ coordinates \\
 \end{center}
 The choice is made once, on the host, by name; the kernels contain no
 switches.  A term left out of the list is simply absent (no time term
-gives a steady solve per step).  It also registers the interior
-gradient algorithm (Section~\ref{sec:heatgrad}).
+gives a steady solve per step).
 
 \paragraph{Manufactured solution.}  \texttt{steady\_3d\_thermal} is the
 source of the steady solution ($a = 1$, $k = 1$)
@@ -3208,7 +3308,7 @@ time.  A new function is a struct, one branch in
 and \texttt{user\_function\_num\_components}) and one pair in
 \texttt{is\_user\_function}.  The pairs are
 (\texttt{temperature}, \texttt{steady\_3d\_thermal}) and
-(\texttt{velocity}, \texttt{poiseuille\_pipe}).
+(\texttt{velocity} and \texttt{pressure}, \texttt{poiseuille\_pipe}).
 
 \subsection{Adding an equation system}
 
@@ -3225,7 +3325,8 @@ set-up order or the linear system changes.
 
 \begin{enumerate}
 \item The parser takes the kind from the entry's first key
-(\texttt{wall\_}, \texttt{open\_} or \texttt{inflow\_boundary\_condition})
+(\texttt{wall\_}, \texttt{open\_}, \texttt{inflow\_} or
+\texttt{symmetry\_boundary\_condition})
 and the heat wall type from the keys of \texttt{wall\_user\_data}, as
 Mare-Nalu does; the value of the first key is only a name.
 \item The realm resolves each target into its sideblocks
@@ -3278,9 +3379,7 @@ Convection $h_c(T - T^{\infty})$: \texttt{AssembleConvectionScsWallAlg},
 a face algorithm, type \texttt{WALL\_HF}.  Data: the nodal fields of the
 same names.
 \item[(none, or empty)] Adiabatic: zero flux, so no solver algorithm and
-no data; type \texttt{WALL\_HF}.  The wall is still registered, so
-algorithms that need every boundary face (the boundary closure of the
-nodal gradient) see it.
+no data.
 \end{description}
 Any other combination of keys throws.  Every exposed surface should be
 named by a boundary condition; adiabatic walls are listed explicitly, as
@@ -3297,12 +3396,9 @@ is nodal (\texttt{temperature\_bc}, \texttt{heat\_transfer\_coefficient},
 face integration points inside the algorithm.  A nodal field is shared by
 two surfaces that meet on an edge, and holds the value set last; this is
 rare and accepted.  Nodal boundary data also lets the equation system
-choose, at registration, whether a boundary algorithm reads the specified
-value or the solution: the boundary closure of the nodal gradient takes
-\texttt{temperature\_bc} on a weak-temperature wall (\texttt{WALL}) and
-\texttt{temperature} on heat-flux walls (\texttt{WALL\_HF}).  The two
-types are what let one class read two fields (Section~\ref{sec:heatgrad});
-radiation and other heat-flux forms join \texttt{WALL\_HF}.
+choose, at registration, whether a boundary algorithm reads a specified value
+or the solution.  Radiation and other heat-flux forms join
+\texttt{WALL\_HF}.
 
 \paragraph{Momentum walls.}  \texttt{wall\_user\_data: velocity} (or
 nothing, for no slip) gives \texttt{velocity\_bc} and the weak wall
@@ -3317,8 +3413,8 @@ the realm, \texttt{register\_open\_bc\_fields} and
 \texttt{register\_open\_bc} in \texttt{EquationSystem} (empty defaults, so a
 system with nothing to do at an open boundary overrides nothing), and
 \texttt{AlgorithmType} \texttt{OPEN}.  Momentum assembles the projected
-viscous flux there; the pressure comes with continuity
-(Section~\ref{sec:momentum}).
+viscous flux (Section~\ref{sec:momentum}), the advection and the specified
+pressure there (Section~\ref{sec:lowmach}).
 
 \subsection{Inflows}
 
@@ -3330,6 +3426,15 @@ function, is the nodal field \texttt{velocity\_bc\_mass}, which momentum and
 continuity share (Section~\ref{sec:weakvelocity}); the pressure gradient is
 closed with the pressure itself, as at a wall.
 
+\subsection{Symmetry planes}
+
+\texttt{symmetry\_boundary\_condition} is the fourth kind, on the same path:
+\texttt{SymmetryBoundaryConditionOptions}, \texttt{symmetrySideBlocks\_},
+\texttt{register\_symmetry\_bc\_fields}, \texttt{register\_symmetry\_bc} and
+\texttt{AlgorithmType} \texttt{SYMMETRY}.  It takes no data.  Momentum
+assembles the normal viscous stress (Section~\ref{sec:symmetry}) and the
+pressure; continuity only closes $G_jp$.
+
 \subsection{Weak conditions only}
 
 MareX has no Dirichlet rows: walls and inflows are imposed by penalty, so
@@ -3338,10 +3443,7 @@ residual.
 
 \subsection{Future conditions}
 
-A specified flux assembles only the right-hand side.  Symmetry will be its
-own kind, following the open path above: no mass flow, the pressure from the
-solution at the face and the normal part of the viscous stress, with the
-tangential part removed and no penalty.  Blowing at a wall has no
+A specified flux assembles only the right-hand side.  Blowing at a wall has no
 input yet: \texttt{velocity\_bc\_blowing} is always zero.  Momentum and
 continuity already read it at every wall, so only the input value is
 missing.
@@ -3366,15 +3468,17 @@ the systems' fields, and before populate.
 \item \emph{Initial conditions:} one object per (field, value) of each
 \texttt{constant} entry, on its \texttt{target\_name} parts; a list of
 values sets one value per component (\texttt{field\_fill} with a
-component index), as does \texttt{ConstantBoundaryData}.
+component index), as does \texttt{ConstantBoundaryData}.  A
+\texttt{user\_function} entry gives one \texttt{UserFunctionInitialCondition}
+per (field, function), filled on the device at the start time by
+\texttt{fill\_nodal\_user\_function}, again in every state.
 \item \emph{Material properties:} one object per specification, on the
 \texttt{material\_properties} targets (the interior parts).
 \end{itemize}
 In \texttt{initialize()} the geometry is computed first, then the
 properties, then the initial conditions.  Constant properties are
-evaluated once.  Other kinds (user-function initial conditions,
-temperature-dependent properties) are new classes; a type key in the
-input and a factory come with the first non-constant class, and a
+evaluated once.  Other kinds of property (temperature dependent) are new
+classes; a type key in the input and a factory come with the first one, and a
 property that depends on the solution is re-evaluated by its system
 around the base \texttt{solve\_and\_update}.
 
@@ -3488,10 +3592,17 @@ Test & Interior terms & Preconditioner & Ranks, tolerance \\
 \texttt{reuse} & 1 and 2, $10^{-10}$ \\
 \texttt{cvfemHCLumped} & \texttt{lumped\_time\_diffusion} (fused) &
 Jacobi, \texttt{recompute} & 1 and 2, $10^{-10}$ \\
+\texttt{cvfemDuctInflowTet4}, & \texttt{lumped\_time\_advection\_} &
+symmetric GS, \texttt{reuse}; & 4, $10^{-10}$ \\
+\quad\texttt{Tet10} & \quad\texttt{diffusion}, \texttt{pressure} & MueLu, \texttt{keep} & \\
 \bottomrule
 \end{tabular}
 \end{center}
-One gold file serves every rank count.  To accept a new result, copy
+The duct tests (Section~\ref{sec:duct}) run 30 steps, while the norm is well
+above the tolerance.  Their solvers depend on the partition (the Tet4 norm
+differs by $1.3\times10^{-10}$ between 1 and 2 ranks), so they run on one
+rank count.  They are the tests of the symmetry condition and of Tet10 flow.
+The heat-conduction gold files serve both rank counts.  To accept a new result, copy
 \texttt{<name>.norm} over the gold file.  Accuracy against the exact
 solution is the unit test's job: the regression input's linear tolerance
 is $10^{-5}$, yet, since the first iteration of every step always solves
@@ -3506,56 +3617,39 @@ Section~\ref{sec:mms}.
 
 \subsection{Exact-solution tests on one mesh}
 
-\texttt{cvfemPoiseuillePipeSteadyStateTet4} and
-\texttt{cvfemPoiseuillePipeSteadyStateTet10} (Section~\ref{sec:momentum};
-system \texttt{MomentumEOM}) use the same harness with one mesh each:
-\texttt{add\_mare\_convergence\_test} with the template
-\texttt{tests/integrated/cvfemPoiseuillePipeSteadyState/cvfemPoiseuillePipeSteadyState.i}, a
-minimum order of 0 (there is no pair to take an order from), on 1 and 2
-ranks against one \texttt{<name>.norms.gold} per element, relative
-$10^{-8}$; GMRES with Jacobi, \texttt{keep}.  The 2-rank norms match the
-gold to $8\times10^{-14}$ (Tet4) and $1.3\times10^{-12}$ (Tet10).  Each run's
-input, log, norm file and output take the test's name
-(\texttt{cvfemPoiseuillePipeSteadyStateTet4.i}, \texttt{.log},
-\texttt{.dat}, \texttt{.e}), as in the MMS tests.
-
-Two tests drive the pipe with a uniform inflow of 2.5 (the mean of the
-parabola) to an open boundary, on the snapped Tet4 mesh, on 1 and 2 ranks
-against one gold, relative $10^{-8}$:
+Three pipe tests on the snapped Tet4 mesh compare the velocity with the
+Poiseuille profile (Section~\ref{sec:momentum}), with the harness of the MMS
+tests and one mesh: \texttt{add\_mare\_convergence\_test} with a minimum order
+of 0 (there is no pair to take an order from), on 1 and 2 ranks against one
+\texttt{<name>.norms.gold}, relative $10^{-8}$.  Each run's input, log, norm
+file and output take the test's name.  All use \texttt{LowMachEOM}, two
+nonlinear iterations per step and Mare-Nalu's solvers for this case: momentum
+GMRES with symmetric Gauss--Seidel (\texttt{reuse}: with advection the matrix
+changes with the mass flow every step), continuity GMRES with MueLu
+(\texttt{keep}: the matrix is constant), tolerance $10^{-5}$.
 \begin{itemize}
-\item \texttt{cvfemDevelopingPipeStokes} (\texttt{MomentumEOM}, body force,
-$Re = \rho U D/\mu = 0.05$, Jacobi).  The profile is within 0.1 of the
-parabola (peak 5) one diameter from the inflow.  The norms cover the whole
-pipe: with no continuity equation the outlet does not depend on the inflow.
-\item \texttt{cvfemDevelopingPipe} (\texttt{LowMachEOM}, $Re = 50$, the
-solvers of the transient pipe below, target Courant number 2).  100 steps
-reach steady state (the norms are within $10^{-4}$ of their final values);
-the flow develops in about 3 of the 10 diameters.  The norms are the error
-of the developed profile at the outlet (\texttt{surface\_1}): $L_\infty$
-0.0658, $L_1$ 0.0353, $L_2$ 0.0354.  The 2-rank norms match the 1-rank ones
-to $1.5\times10^{-10}$: the partition-dependent solver error dies out with
-the residual, while after 20 steps it is $3\times10^{-7}$.  The outlet norm
-says little about the momentum terms at the inflow, since continuity fixes
-the mass flow; the Stokes test covers part of them.
+\item \texttt{cvfemPipePressureDropStokesTet4}: Stokes flow driven by open
+pressures of 40 and 0, 60 adaptive steps (the first $10^{-4}$, target Courant
+number 50, change factor 1.25) to steady state.  The 2-rank norms match the
+gold to about $10^{-11}$.
+\item \texttt{cvfemPipePressureDropTet4}: the same pressures with advection,
+the first 20 adaptive steps from rest (target Courant number 0.2).  A
+regression test: the norms measure the distance from the steady profile.  The
+2-rank norms match the gold to $7\times10^{-9}$.
+\item \texttt{cvfemPipeInflowTet4}: a uniform inflow of 2.5 (the mean of the
+parabola) to an open boundary, $Re = \rho U D/\mu = 50$, target Courant number
+2.  100 steps reach steady state (the norms are within $10^{-4}$ of their
+final values); the flow develops in about 3 of the 10 diameters.  The norms
+are the error of the developed profile at the outlet (\texttt{surface\_1}):
+$L_\infty$ 0.0658, $L_1$ 0.0353, $L_2$ 0.0354.  The 2-rank norms match the
+1-rank ones to $1.5\times10^{-10}$: the partition-dependent solver error dies
+out with the residual, while after 20 steps it is $3\times10^{-7}$.
 \end{itemize}
 
-\texttt{cvfemPoiseuillePipeTransientTet4} (template
-\texttt{tests/integrated/cvfemPoiseuillePipeTransient/cvfemPoiseuillePipeTransient.i},
-system \texttt{LowMachEOM}) starts the pipe from rest, driven by the open
-pressures (40 and 0) with no body force: momentum
-\texttt{lumped\_time\_advection\_diffusion}, continuity \texttt{advection},
-20 adaptive steps (the first $10^{-4}$, target Courant number 0.2, change
-factor 1.25), two nonlinear iterations per step
-(\texttt{convergence\_tolerance} $10^{-10}$, so the second one solves).
-It is a regression test (the norms measure the distance from the steady
-profile), on 1 and 2 ranks against one gold, relative $10^{-8}$.  The
-solvers are Mare-Nalu's for this case: momentum GMRES with symmetric
-Gauss--Seidel (\texttt{reuse}: the matrix changes with the mass flow every
-step), tolerance $10^{-5}$, 50 iterations, Krylov space 50; continuity
-GMRES with MueLu (\texttt{keep}: the matrix is constant), tolerance
-$10^{-5}$, 100 iterations, Krylov space 100.  The 2-rank norms match the
-gold to $7\times10^{-9}$ relative.  The
-Tet10 case is not registered yet: its momentum solve does not converge.
+Two more, \texttt{cvfemPipePrescribedPressureTet4} and \texttt{Tet10}, keep the
+exact pressure and solve momentum once on the snapped Tet4 and Tet10 meshes
+(Section~\ref{sec:momentum}), on 1 and 2 ranks, relative $10^{-8}$; momentum
+uses GMRES with Jacobi, tolerance $10^{-8}$.
 
 \section{Manufactured-Solution Convergence}\label{sec:mms}
 
@@ -3838,7 +3932,7 @@ segregated components.
 \item \textbf{GPU.}  Nothing has yet been compiled or run with CUDA or
 HIP (the Trilinos build is Kokkos Serial).  Needed: a CUDA/HIP build with
 STK debug checks; FE Tpetra device writes are unverified on a GPU.
-\item \textbf{Further boundary-condition kinds (symmetry).}
+\item \textbf{Further boundary-condition kinds.}
 Each kind gets its own options and parser, as the open and inflow kinds
 have, its own sideblock list in the realm (resolved in
 \texttt{setup\_parts}), its own loops in \texttt{setup\_bc\_fields()} and
@@ -3888,24 +3982,21 @@ conduction solution does not depend on $k$; a variable-$k$ exact solution
 is needed to test the conductivity path.
 \item \textbf{Assembly cost.}  Profile the assembly kernels against
 Mare-Nalu's (Section~\ref{sec:timers}).
-\item \textbf{Application.}  Only constant properties and initial conditions (other kinds are new
-\texttt{MaterialProperty} and \texttt{InitialCondition} classes, with a
-type key in the input); no restart; \texttt{output\_level} is read but
+\item \textbf{Application.}  Only constant properties (other kinds are new
+\texttt{MaterialProperty} classes, with a type key in the input); no restart; \texttt{output\_level} is read but
 not used.
-\item \textbf{Boundary conditions.}  Specified flux, symmetry and wall
+\item \textbf{Boundary conditions.}  Specified flux and wall
 blowing (Section~\ref{sec:bc}).  A coverage check: every locally
 owned boundary face must belong to a boundary-condition sideblock; a
-face in none gives a wrong projected gradient at its nodes
-(Section~\ref{sec:heatgrad}).
+face in none gives a wrong projected pressure gradient at its nodes
+(Section~\ref{sec:gradp}).
 \item \textbf{Low Mach} (Section~\ref{sec:lowmach}).  The objective is a
 design-order scheme: three-point BDF2 (a third state, $\gamma$ coefficients
 in the time helpers, backward Euler on the first step, $\tau =
 \Delta t/\gamma_1$); a $\partial\rho/\partial t$ term in continuity
 (right-hand side only); a design-order $G p$ by a consistent-mass
-projection (a linear solve), then the Tet10 start-up.  Next project:
-a mass-balance report.  Residual-based
-stabilization (NSO), no upwinding.  A separate pressure term, or an input
-check, so that momentum without advection still sees the pressure.  Enthalpy, and
+projection (a linear solve).  A mass-balance report.  Residual-based
+stabilization (NSO), no upwinding.  Enthalpy, and
 transfers between realms (Section~\ref{sec:eqsys}).
 \item \textbf{Element matrices as views.}  The helpers index the flat
 element \texttt{lhs} and \texttt{rhs} by hand
@@ -3916,6 +4007,9 @@ so \texttt{sum\_into} is unchanged; a separate step, with every gold
 unchanged.  Neither changes GPU memory: a Tet10 momentum matrix is
 $30\times30$ (7.2 KB) per thread either way; if a GPU run shows spills, one
 element per team or a row-chunked \texttt{sum\_into} is the remedy.
+\item \textbf{Duct verification.}  Walls on all four sides of the
+$1\times2\times10$ duct, against the series solution
+(Section~\ref{sec:duct}).
 \item \textbf{Pipe convergence.}  A refined series of pipe meshes (uniform
 refinement with the wall nodes projected) would give orders for momentum as
 the MMS tests do for heat conduction.

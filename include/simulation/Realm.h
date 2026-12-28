@@ -61,8 +61,8 @@ public:
   // The nonlinear iterations of one time step.
   void advance();
 
-  // The smallest next time step the equation systems ask for.
-  double compute_adaptive_time_step() const;
+  // The smallest time step the equation systems ask for.
+  double compute_adaptive_time_step();
 
   // Mean of the equation systems' norms.
   double provide_mean_norm() const;
@@ -129,6 +129,10 @@ private:
   std::vector<std::pair<stk::mesh::Part*, const InflowBoundaryConditionOptions*>>
     inflowSideBlocks_;
 
+  // Each symmetry sideblock and its boundary condition.
+  std::vector<std::pair<stk::mesh::Part*, const SymmetryBoundaryConditionOptions*>>
+    symmetrySideBlocks_;
+
   stk::mesh::Field<double>* dualNodalVolume_ = nullptr;
 
   stk::mesh::Part& get_part(const std::string& name);
@@ -155,7 +159,7 @@ private:
   void populate_boundary_data(const double startTime);
   void initialize_connectivity();
   void initial_work();
-  void initialize_post_processing();
+  void initialize_post_processing(const double startTime);
   void create_output_mesh(const double startTime);
 };
 

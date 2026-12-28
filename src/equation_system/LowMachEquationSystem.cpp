@@ -88,6 +88,15 @@ LowMachEquationSystem::register_inflow_bc_fields(
 }
 
 void
+LowMachEquationSystem::register_symmetry_bc_fields(
+  stk::mesh::Part& part,
+  const SymmetryBoundaryConditionOptions& bc)
+{
+  momentum_->register_symmetry_bc_fields(part, bc);
+  continuity_->register_symmetry_bc_fields(part, bc);
+}
+
+void
 LowMachEquationSystem::initialize_linear_system()
 {
   momentum_->initialize_linear_system();
@@ -139,6 +148,15 @@ LowMachEquationSystem::register_inflow_bc(
 }
 
 void
+LowMachEquationSystem::register_symmetry_bc(
+  stk::mesh::Part* part,
+  const SymmetryBoundaryConditionOptions& bc)
+{
+  momentum_->register_symmetry_bc(part, bc);
+  continuity_->register_symmetry_bc(part, bc);
+}
+
+void
 LowMachEquationSystem::populate_boundary_data(const double time)
 {
   momentum_->populate_boundary_data(time);
@@ -155,12 +173,19 @@ LowMachEquationSystem::initialize_connectivity()
 void
 LowMachEquationSystem::initial_work()
 {
+  // The pressure gradient of the initial state and the lagged fields, for the
+  // initial output and the first iteration.
+  continuity_->compute_projected_nodal_gradient();
+  copy_lagged();
+
   compute_courant_reynolds();
 }
 
 void
 LowMachEquationSystem::pre_timestep_work(const double time)
 {
+  compute_courant_reynolds();
+
   momentum_->pre_timestep_work(time);
   continuity_->pre_timestep_work(time);
 }
@@ -168,14 +193,6 @@ LowMachEquationSystem::pre_timestep_work(const double time)
 void
 LowMachEquationSystem::solve_and_update()
 {
-  // The pressure gradient of the initial state and the lagged fields, before
-  // the first iteration.
-  if (isInit_) {
-    continuity_->compute_projected_nodal_gradient();
-    copy_lagged();
-    isInit_ = false;
-  }
-
   const double tau = realm_.time_state().timeStep;
 
   for (int k = 0; k < options_.maxIterations; ++k) {
@@ -186,11 +203,15 @@ LowMachEquationSystem::solve_and_update()
     Kokkos::fence();
     momentum_->add_time_solve_and_update(timer.seconds());
 
-    // Continuity with the new velocity and the current G p.
-    timer.reset();
-    const bool continuitySolved = continuity_->assemble_and_solve(k);
-    Kokkos::fence();
-    continuity_->add_time_solve_and_update(timer.seconds());
+    // Continuity with the new velocity and the current G p, unless the
+    // pressure is prescribed.
+    bool continuitySolved = false;
+    if (options_.solveContinuity) {
+      timer.reset();
+      continuitySolved = continuity_->assemble_and_solve(k);
+      Kokkos::fence();
+      continuity_->add_time_solve_and_update(timer.seconds());
+    }
 
     // Both converged at the current state: the step is complete.
     if (!momentumSolved && !continuitySolved) {
@@ -206,8 +227,6 @@ LowMachEquationSystem::solve_and_update()
     Kokkos::fence();
     momentum_->add_time_solve_and_update(timer.seconds());
   }
-
-  compute_courant_reynolds();
 }
 
 void
@@ -243,17 +262,19 @@ LowMachEquationSystem::copy_lagged()
 }
 
 double
-LowMachEquationSystem::compute_adaptive_time_step() const
+LowMachEquationSystem::compute_adaptive_time_step()
 {
   const TimeStepControlOptions& control = realm_.options().timeStepControl;
   const double dt = realm_.time_state().timeStep;
+
+  courantReynolds_->execute();
   const double maxCourant = courantReynolds_->max_courant();
 
-  // No flow: grow by the full factor.
+  // No flow: keep the time step.
   const double scaling = maxCourant > 0.0
     ? std::clamp(control.targetCourant / maxCourant,
                  1.0 / control.changeFactor, control.changeFactor)
-    : control.changeFactor;
+    : 1.0;
   return dt * scaling;
 }
 

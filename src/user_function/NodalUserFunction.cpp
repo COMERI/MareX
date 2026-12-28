@@ -88,6 +88,9 @@ void with_user_function(
   else if (dofName == "velocity" && functionName == "poiseuille_pipe") {
     action(PoiseuillePipeVelocity{});
   }
+  else if (dofName == "pressure" && functionName == "poiseuille_pipe") {
+    action(PoiseuillePipePressure{});
+  }
   else {
     throw std::runtime_error(
       "user function: unknown user function '" + functionName + "' for "

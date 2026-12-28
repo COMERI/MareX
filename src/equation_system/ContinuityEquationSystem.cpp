@@ -205,6 +205,17 @@ ContinuityEquationSystem::register_inflow_bc(
 }
 
 void
+ContinuityEquationSystem::register_symmetry_bc(
+  stk::mesh::Part* part,
+  const SymmetryBoundaryConditionOptions& /*bc*/)
+{
+  // No mass flow; gradient closure with the pressure itself.
+  gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+    SYMMETRY, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+    *pressure_, *dpdx_);
+}
+
+void
 ContinuityEquationSystem::compute_projected_nodal_gradient()
 {
   Kokkos::Timer timer;

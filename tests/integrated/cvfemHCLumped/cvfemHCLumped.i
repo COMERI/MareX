@@ -84,7 +84,6 @@ realms:
        - density
        - specific_heat
        - thermal_conductivity
-       - dtdx
 
 Time_Integrators:
   - StandardTimeIntegrator:

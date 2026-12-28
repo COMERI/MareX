@@ -15,16 +15,9 @@
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
 #include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "fused/AssembleHeatCondTimeDiffElemAlg.h"
-#include "gradient/ComputeNodalGradScalarDriver.h"
-#include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
-#include "gradient/ComputeNodalGradScalarScsElemAlg.h"
 #include "simulation/Realm.h"
 #include "source/AssembleSteadyThermal3dSrcScvElemAlg.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
-
-#include <Kokkos_Core.hpp>
-
-#include <stk_io/IossBridge.hpp>
 
 #include <memory>
 #include <stdexcept>
@@ -99,13 +92,8 @@ HeatCondEquationSystem::register_nodal_fields(const stk::mesh::PartVector& parts
   density_ = &meta.declare_field<double>(stk::topology::NODE_RANK, "density");
   specificHeat_ =
     &meta.declare_field<double>(stk::topology::NODE_RANK, "specific_heat");
-  dtdx_ = &meta.declare_field<double>(stk::topology::NODE_RANK, "dtdx");
-  stk::io::set_field_output_type(*dtdx_, meta.spatial_dimension() == 3
-                                           ? stk::io::FieldOutputType::VECTOR_3D
-                                           : stk::io::FieldOutputType::VECTOR_2D);
 
   for (stk::mesh::Part* part : parts) {
-    stk::mesh::put_field_on_mesh(*dtdx_, *part, meta.spatial_dimension(), nullptr);
     stk::mesh::put_field_on_mesh(*temperature_, *part, nullptr);
     stk::mesh::put_field_on_mesh(*tTmp_, *part, nullptr);
     stk::mesh::put_field_on_mesh(*conductivity_, *part, nullptr);
@@ -165,15 +153,6 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
         INTERIOR, part, realm_.coordinates());
     }
   }
-
-  // Projected nodal gradient; interior SCS contribution.
-  if (!gradDriver_) {
-    gradDriver_ =
-      std::make_unique<ComputeNodalGradScalarDriver>(realm_.bulk(), *dtdx_);
-  }
-  gradDriver_->add_algorithm<ComputeNodalGradScalarScsElemAlg>(
-    INTERIOR, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-    *temperature_, *dtdx_);
 }
 
 void
@@ -198,58 +177,19 @@ HeatCondEquationSystem::register_wall_bc(
     driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
       WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
       *conductivity_, penaltyFactor);
-
-    // Gradient closure with the specified temperature.
-    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
-      WALL, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-      *temperatureBc_, *dtdx_);
   }
-  else {
-    if (bc.type == "convection") {
-      // h*(T-Tref) contribution; h and Tref set by populate_boundary_data.
-      add_boundary_data(std::make_unique<ConstantBoundaryData>(
-        *heatTransferCoeff_, *part, bc.userData.at("heat_transfer_coefficient")));
-      add_boundary_data(std::make_unique<ConstantBoundaryData>(
-        *referenceTemperature_, *part, bc.userData.at("reference_temperature")));
+  else if (bc.type == "convection") {
+    // h*(T-Tref) contribution; h and Tref set by populate_boundary_data.
+    add_boundary_data(std::make_unique<ConstantBoundaryData>(
+      *heatTransferCoeff_, *part, bc.userData.at("heat_transfer_coefficient")));
+    add_boundary_data(std::make_unique<ConstantBoundaryData>(
+      *referenceTemperature_, *part, bc.userData.at("reference_temperature")));
 
-      driver_->add_algorithm<AssembleConvectionScsWallAlg>(
-        WALL_HF, part, realm_.coordinates(), *temperature_, *heatTransferCoeff_,
-        *referenceTemperature_);
-    }
-    // adiabatic: zero flux, nothing to assemble
-
-    // Heat-flux walls: gradient closure with the temperature itself.
-    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
-      WALL_HF, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-      *temperature_, *dtdx_);
+    driver_->add_algorithm<AssembleConvectionScsWallAlg>(
+      WALL_HF, part, realm_.coordinates(), *temperature_, *heatTransferCoeff_,
+      *referenceTemperature_);
   }
-}
-
-void
-HeatCondEquationSystem::solve_and_update()
-{
-  // The gradient of the initial state, before the first iteration.
-  if (isInit_) {
-    compute_projected_nodal_gradient();
-    isInit_ = false;
-  }
-
-  EquationSystem::solve_and_update();
-}
-
-void
-HeatCondEquationSystem::post_update()
-{
-  compute_projected_nodal_gradient();
-}
-
-void
-HeatCondEquationSystem::compute_projected_nodal_gradient()
-{
-  Kokkos::Timer timer;
-  gradDriver_->execute();
-  Kokkos::fence();
-  timeMisc_ += timer.seconds();
+  // adiabatic: zero flux, nothing to assemble
 }
 
 } // namespace mare

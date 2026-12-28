@@ -12,10 +12,9 @@
 
 namespace mare{
 
-// Advection and pressure flux mdot u_i + p A_i at one SCS ip (central u),
-// added to the element lhs and rhs (row node i, component a at i spatialDim
-// + a) of each interface the ip serves; mdot = massFlux_j A_j is held fixed
-// and the pressure is explicit (rhs only).
+// Advection flux mdot u_i at one SCS ip (central u), added to the element lhs
+// and rhs (row node i, component a at i spatialDim + a) of each interface the
+// ip serves; mdot = massFlux_j A_j is held fixed.
 template <typename Element, typename ShapeFcnView, typename AreaVecView>
 KOKKOS_INLINE_FUNCTION
 void momentum_advection_ip(
@@ -24,7 +23,6 @@ void momentum_advection_ip(
   const AreaVecView& areaVec,
   const double* massFlux,
   const double* nodalVelocity,
-  const double* nodalPressure,
   double* lhs,
   double* rhs)
 {
@@ -32,12 +30,10 @@ void momentum_advection_ip(
   constexpr int nDim = Element::spatialDim;
   constexpr int numRows = nodesPerElement * nDim;
 
-  // Velocity and pressure at the ip.
+  // Velocity at the ip.
   double uIp[nDim] = {};
-  double pIp = 0.0;
   for (int ic = 0; ic < nodesPerElement; ++ic) {
     const double r = shapeFcn(ip, ic);
-    pIp += r * nodalPressure[ic];
     for (int i = 0; i < nDim; ++i) {
       uIp[i] += r * nodalVelocity[ic * nDim + i];
     }
@@ -59,7 +55,7 @@ void momentum_advection_ip(
       const int rowR = ir * nDim + i;
 
       // flux; il then ir
-      const double flux = mdot * uIp[i] + pIp * areaVec(ip, s, i);
+      const double flux = mdot * uIp[i];
       rhs[rowL] -= flux;
       rhs[rowR] += flux;
 
