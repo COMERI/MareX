@@ -95,8 +95,14 @@ public:
   virtual void pre_timestep_work(const double time);
 
   // The system's nonlinear iterations for this time step: assemble the
-  // residual, solve for the increment, solution += increment.
+  // residual, solve for the increment, solution += increment; stops when the
+  // residual at the updated solution is below the tolerance.
   virtual void solve_and_update();
+
+  // Nonlinear iteration k: assemble the residual at the current solution and,
+  // unless converged (k > 0), solve for the increment and update. Returns
+  // false when converged.
+  bool assemble_and_solve(const int k);
 
   // The residual norm at the first nonlinear iteration of the last step.
   virtual double provide_norm() const { return firstResidualNorm_; }

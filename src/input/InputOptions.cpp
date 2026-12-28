@@ -246,7 +246,8 @@ void parse_equation_systems(const YAML::Node& node, RealmOptions& realm)
   }
   for (const YAML::Node& entry : systems) {
     const auto [type, body] = single_entry(entry, "systems");
-    if (type != "HeatConduction" && type != "LowMachEOM") {
+    if (type != "HeatConduction" && type != "LowMachEOM" &&
+        type != "MomentumEOM") {
       input_error(entry, "systems", "unknown equation system '" + type + "'");
     }
     check_keys(body, type, {"name", "max_iterations", "convergence_tolerance"});
@@ -404,8 +405,8 @@ WallBoundaryConditionOptions parse_wall_bc(const YAML::Node& node)
   return options;
 }
 
-// The value of open_boundary_condition is only a name; pressure is static
-// where the flow leaves and total where it enters.
+// The value of open_boundary_condition is only a name; pressure is static,
+// or total where the flow enters with use_total_pressure: yes.
 OpenBoundaryConditionOptions parse_open_bc(const YAML::Node& node)
 {
   const std::string where = "boundary_conditions";
@@ -418,8 +419,10 @@ OpenBoundaryConditionOptions parse_open_bc(const YAML::Node& node)
 
   const YAML::Node data = node["open_user_data"];
   if (data && data.size() > 0) {
-    check_keys(data, where, {"pressure", "velocity"});
+    check_keys(data, where, {"pressure", "use_total_pressure", "velocity"});
     options.pressure = optional(data, "pressure", options.pressure, where);
+    options.useTotalPressure = optional(
+      data, "use_total_pressure", options.useTotalPressure, where);
     if (data["velocity"]) {
       options.velocity = velocity(data["velocity"], where);
     }
@@ -727,7 +730,8 @@ void print_options(std::ostream& os, const SimulationOptions& options)
     for (const OpenBoundaryConditionOptions& bc : r.openBoundaryConditions) {
       os << "    open " << bc.name << " on ";
       print_names(os, bc.targetNames);
-      os << ": pressure = " << bc.pressure;
+      os << ": pressure = " << bc.pressure
+         << (bc.useTotalPressure ? " (total entering)" : " (static)");
       if (!bc.velocity.empty()) {
         os << ", velocity = ";
         print_vector(os, bc.velocity);

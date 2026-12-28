@@ -1,5 +1,5 @@
 Simulation:
-  name: Poiseuille-Pipe
+  name: Poiseuille-Pipe-Steady-State
 
 linear_solvers:
 
@@ -27,8 +27,8 @@ realms:
         velocity: solve_velocity
 
       systems:
-        - LowMachEOM:
-            name: myLowMach
+        - MomentumEOM:
+            name: myMomentum
             max_iterations: 2
             convergence_tolerance: 1e-8
 
@@ -78,7 +78,7 @@ realms:
 
     solution_norm:
       output_frequency: 1
-      file_name: 3d_tet4_pipe.dat
+      file_name: cvfemPoiseuillePipeSteadyState.dat
       spacing: 22
       precision: 15
       target_name: block_1
@@ -86,7 +86,7 @@ realms:
        - [velocity, poiseuille_pipe]
 
     output:
-      output_data_base_name: 3d_tet4_pipe.e
+      output_data_base_name: cvfemPoiseuillePipeSteadyState.e
       output_frequency: 1
       output_node_set: no
       output_variables:

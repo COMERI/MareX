@@ -40,7 +40,7 @@ struct LinearSolverOptions
 
 struct EquationSystemOptions
 {
-  std::string type;            // HeatConduction or LowMachEOM
+  std::string type;            // HeatConduction, LowMachEOM or MomentumEOM
   std::string name;
   int maxIterations = 1;
   double convergenceTolerance = 1.0e-5;
@@ -74,7 +74,8 @@ struct OpenBoundaryConditionOptions
 {
   std::string name;
   std::vector<std::string> targetNames;
-  double pressure = 0.0;         // static when leaving, total when entering
+  double pressure = 0.0;         // static, or total entering if requested
+  bool useTotalPressure = false; // pressure is total where the flow enters
   std::vector<double> velocity;  // specified entrainment velocity
 };
 
