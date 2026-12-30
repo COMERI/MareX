@@ -7,6 +7,9 @@
 # CONFIG_FILE is the machine's configure script (Trilinos and yaml-cpp
 # locations, CMake options), a copy of build/do-configMare_nightly_release. It
 # runs in BUILD_DIR, which must be directly inside the repository.
+#
+# Submitting needs a CDash access token in ~/.cdash_token on each machine; never
+# put it in the repository.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -55,7 +58,12 @@ if(configure_result EQUAL 0)
 endif()
 
 if(SUBMIT)
-    ctest_submit(RETURN_VALUE submit_result)
+    file(READ "$ENV{HOME}/.cdash_token" token)
+    string(STRIP "${token}" token)
+    ctest_submit(
+        HTTPHEADER "Authorization: Bearer ${token}"
+        RETURN_VALUE submit_result
+    )
 endif()
 
 message(STATUS "Update result: ${update_result}")
