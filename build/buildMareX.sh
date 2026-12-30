@@ -1,7 +1,8 @@
 #!/bin/bash
 
-# 
-# Usage: source /path/to/nightly/testing/buildMareX.sh
+#
+# Usage: cd /path/to/nightly/testing
+#        ./buildMareX.sh
 #
 
 #
