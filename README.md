@@ -20,8 +20,8 @@ Build instructions, with the tested versions of every library, are in [build/REA
 ### Nightly Testing Status
 
 [![CDash](logo/cDashLogo.gif)](https://my.cdash.org/projects/2280)
-[![MacMini](https://raw.githubusercontent.com/COMERI/MareX/nightly-status/MacMini.svg)](https://my.cdash.org/projects/2280)
-[![ThreadRipper](https://raw.githubusercontent.com/COMERI/MareX/nightly-status/ThreadRipper.svg)](https://my.cdash.org/projects/2280)
+[![MacMini](https://comeri.github.io/MareX/MacMini.svg)](https://my.cdash.org/projects/2280)
+[![ThreadRipper](https://comeri.github.io/MareX/ThreadRipper.svg)](https://my.cdash.org/projects/2280)
 
 Nightly builds and tests of the main branch are reported on the [MareX CDash dashboard](https://my.cdash.org/projects/2280). Each test machine configures and builds MareX, runs the unit, regression and convergence tests, and submits the results with [dashboard.cmake](dashboard.cmake); the notes at the top of that file describe its options.
 
