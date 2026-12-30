@@ -1,6 +1,7 @@
-# README badges: reads the latest CDash build of each machine and draws one
-# badge per machine, <site>.svg, on the branch nightly-status. The bar is split
-# by the share of the tests:
+# README badges: reads the latest CDash build of each machine, draws one badge
+# per machine and publishes it on GitHub Pages,
+# https://comeri.github.io/MareX/<site>.svg. The bar is split by the share of
+# the tests:
 #   green   passed
 #   red     failed; all red if configure or build failed
 #   yellow  not run
@@ -13,16 +14,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write          # to push the branch nightly-status
+  pages: write             # to publish on GitHub Pages
+  id-token: write
 
 jobs:
   cdash:
     runs-on: ubuntu-latest
+    environment: github-pages
     steps:
       - name: Draw the badges
         shell: python
         run: |
-          import datetime, json, urllib.request
+          import datetime, json, os, urllib.request
 
           # machines, by their CDash site name
           sites = ["MacMini", "ThreadRipper"]
@@ -81,17 +84,17 @@ jobs:
                       f'{text(6, 7 * len(site), site)}'
                       f'{text(round(left + (bar - length) / 2, 1), round(length, 1), message)}</g></svg>\n')
 
+          os.makedirs("badges", exist_ok=True)
           for site in sites:
               message, parts = status(latest.get(site))
               print(f"{site}: {message}")
-              with open(f"{site}.svg", "w") as f:
+              with open(f"badges/{site}.svg", "w") as f:
                   f.write(badge(site, message, parts))
 
-      - name: Publish the badges
-        env:
-          REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
-        run: |
-          git init -q -b nightly-status
-          git add *.svg
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Nightly status"
-          git push -q -f "$REMOTE" nightly-status
+      - name: Upload the badges
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: badges
+
+      - name: Publish to GitHub Pages
+        uses: actions/deploy-pages@v5
