@@ -1,0 +1,97 @@
+# README badges: reads the latest CDash build of each machine and draws one
+# badge per machine, <site>.svg, on the branch nightly-status. The bar is split
+# by the share of the tests:
+#   green   passed
+#   red     failed; all red if configure or build failed
+#   yellow  not run
+#   grey    no build in the last two days
+name: nightly
+
+on:
+  schedule:
+    - cron: '0 15 * * *'   # daily, UTC; after the nightly submissions
+  workflow_dispatch:
+
+permissions:
+  contents: write          # to push the branch nightly-status
+
+jobs:
+  cdash:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Draw the badges
+        shell: python
+        run: |
+          import datetime, json, urllib.request
+
+          # machines, by their CDash site name
+          sites = ["MacMini", "ThreadRipper"]
+
+          today = datetime.datetime.now(datetime.timezone.utc).date()
+          day = datetime.timedelta(days=1)
+          url = ("https://my.cdash.org/api/v1/index.php?project=MareX"
+                 f"&begin={today - day}&end={today + day}")
+          with urllib.request.urlopen(url, timeout=60) as reply:
+              groups = json.load(reply)["buildgroups"]
+
+          # latest build of each machine
+          latest = {}
+          for build in sorted((b for g in groups for b in g["builds"]), key=lambda b: b["id"]):
+              latest[build["site"]] = build
+
+          green, red, yellow, grey = "#3fb950", "#d73a49", "#dfb317", "#9f9f9f"
+
+          # text and the parts of the bar, (count, color)
+          def status(build):
+              if build is None:
+                  return "no report", [(1, grey)]
+              if build.get("configure", {}).get("error", 0):
+                  return "configure failed", [(1, red)]
+              if build.get("compilation", {}).get("error", 0):
+                  return "build failed", [(1, red)]
+              passed, failed, notrun = (build.get("test", {}).get(k, 0) for k in ("pass", "fail", "notrun"))
+              total = passed + failed + notrun
+              if total == 0:
+                  return "no tests", [(1, red)]
+              return (f"{100 * passed // total}% passed ({passed}/{total})",
+                      [(passed, green), (failed, red), (notrun, yellow)])
+
+          def text(x, width, string):
+              return "".join(f'<text x="{x}" y="{y}" fill="{fill}" fill-opacity="{opacity}" '
+                             f'textLength="{width}">{string}</text>'
+                             for y, fill, opacity in ((15, "#000", 0.4), (14, "#fff", 1)))
+
+          def badge(site, message, parts):
+              left, bar = 7 * len(site) + 12, 150
+              # each part in proportion to its count, at least 6 wide
+              parts = [(n, color) for n, color in parts if n > 0]
+              total = sum(n for n, color in parts)
+              widths = [max(6, bar * n / total) for n, color in parts]
+              widths[widths.index(max(widths))] -= sum(widths) - bar
+              rects, x = "", left
+              for width, (n, color) in zip(widths, parts):
+                  rects += f'<rect x="{x:.1f}" width="{width:.1f}" height="20" fill="{color}"/>'
+                  x += width
+              length = 6.4 * len(message)
+              return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + bar}" height="20" '
+                      f'role="img" aria-label="{site}: {message}"><title>{site}: {message}</title>'
+                      f'<clipPath id="r"><rect width="{left + bar}" height="20" rx="3"/></clipPath>'
+                      f'<g clip-path="url(#r)"><rect width="{left}" height="20" fill="#555"/>{rects}</g>'
+                      f'<g font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">'
+                      f'{text(6, 7 * len(site), site)}'
+                      f'{text(round(left + (bar - length) / 2, 1), round(length, 1), message)}</g></svg>\n')
+
+          for site in sites:
+              message, parts = status(latest.get(site))
+              print(f"{site}: {message}")
+              with open(f"{site}.svg", "w") as f:
+                  f.write(badge(site, message, parts))
+
+      - name: Publish the badges
+        env:
+          REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          git init -q -b nightly-status
+          git add *.svg
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Nightly status"
+          git push -q -f "$REMOTE" nightly-status
