@@ -284,6 +284,27 @@ $install_dir/cmake/3.31.10/bin/ctest
 
 The unit tests (`cvfem_*`), the regression tests (`cvfemHC_np1|2`, `cvfemHCLumped_np1|2`) and the convergence tests (`cvfemHCMMSConvTet4_np4`, `cvfemHCMMSConvTet10_np4`, on perturbed cubes) should all pass. `tests/integrated/cvfemHCMMSConvergence/plot_convergence.gp` (gnuplot, optional) plots the convergence tests' norms against the total number of nodes. Each regression test runs in `tests/integrated/<name>/np<N>` and compares the per-step residual norms with `tests/integrated/<name>/<name>.norm.gold`.
 
+### Nightly testing
+
+1. **Test.** Each machine runs its own copy of [buildMareX.sh](buildMareX.sh), which pulls main and runs [dashboard.cmake](../dashboard.cmake) with CTest. That configures MareX with the machine's own configure script, builds it, runs the tests and submits the results to CDash.
+2. **Report.** The [MareX CDash dashboard](https://my.cdash.org/projects/2280) holds the results: the git revision, configure output, build errors and warnings, and every test.
+3. **Summarize.** Once a day, at 15:00 UTC (8:00 MST), the workflow [cdash.yml](../.github/workflows/cdash.yml) reads the latest result of each machine from CDash, draws one badge per machine and publishes the badges on GitHub Pages. The top [README](../README.md) shows them. It builds nothing and makes no commits.
+
+| Badge | Meaning |
+|---|---|
+| Green | share of the tests that passed |
+| Red | share that failed; all red if configure or build failed |
+| Yellow | share that did not run |
+| Grey | no report in the last two days |
+
+To add a machine:
+
+1. On the [CDash profile page](https://my.cdash.org/profile), create a submit-only token for the MareX project. Save it on the machine in `~/.cdash_token` and run `chmod 600 ~/.cdash_token`. Never put it in the repository.
+2. Copy `buildMareX.sh` to the nightly directory, next to a clone of MareX, and set the module and machine settings at its top. The configure script is a copy of `do-configMare_nightly_release` with the machine's paths.
+3. Try it without submitting: `mareXSubmit=OFF ./buildMareX.sh`. The full output is in `MareXDashboard.txt` and the test results are in `MareXRtest.txt`. To test a branch, add `mareXBranch=<branch>`.
+4. Schedule it every night, after the Trilinos build, so that MareX starts before 15:00 UTC, when a new CDash day begins.
+5. Add the site name to `sites` in `cdash.yml`, and a badge line to the top README.
+
 ## GPU build (NVIDIA CUDA)
 
 MareX has not yet been built or run on a GPU, so treat this section as a starting point, not a tested recipe. The libraries in steps 1 to 6 are host libraries and do not change; Trilinos and MareX are rebuilt with Kokkos' CUDA backend.
