@@ -182,7 +182,7 @@ Errors check_element(const double hScale)
       double faceAreaData[Face::numScsIp * Face::numIpInterfaces * 3];
       typename Face::AreaVecView faceAreaVec(faceAreaData, Face::numScsIp, Face::numIpInterfaces, 3);
       double faceDndxData[Face::numScsIp * n * 3];
-      typename Scs::DndxView faceDndx(faceDndxData, Face::numScsIp, n, 3);
+      typename Scs::template FaceDndxView<Face> faceDndx(faceDndxData, Face::numScsIp, n, 3);
 
       for (int face = 0; face < Scs::numFaces; ++face) {
         for (int j = 0; j < nFace; ++j) {

@@ -42,30 +42,9 @@ void compute_element_scvol(
 
   // Allocate per-thread scratch once; it is reused for every element this
   // thread processes.
-  const std::size_t coordinatesBytes =
-    Element::coordinates_scratch_size();
-
-  const std::size_t scvVolumeBytes =
-    Element::scv_volume_scratch_size();
-
-  double* ptr =
-    static_cast<double*>(
-      team.thread_scratch(0).get_shmem(
-        coordinatesBytes +
-        scvVolumeBytes));
-
   // Map scratch memory to the element data structures.
-  typename Element::CoordinatesView coordinates(
-    ptr,
-    Element::nodesPerElement,
-    Element::spatialDim);
-
-  ptr += coordinatesBytes / sizeof(double);
-
-  typename Element::ScvVolumeView scvVolume(
-    ptr,
-    Element::numScvIp,
-    Element::numIpVolumes);
+  typename Element::CoordinatesView coordinates(team.thread_scratch(0));
+  typename Element::ScvVolumeView scvVolume(team.thread_scratch(0));
 
   Kokkos::parallel_for(
     Kokkos::TeamThreadRange(team, 0_entity, numElements),

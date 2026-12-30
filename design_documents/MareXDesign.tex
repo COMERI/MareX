@@ -358,10 +358,80 @@ $
 S = S_{\mathrm{coordinates}} + S_{\mathrm{dndx}} + S_{\mathrm{scv}},
 $
 while the dual-nodal-volume algorithm allocates only
-$S_{\mathrm{coordinates}} + S_{\mathrm{scv}}$.  Scratch is per thread and
-is mapped once per thread, then reused for every element that thread
-processes; the scratch pointer is advanced only when another view
-follows.
+$S_{\mathrm{coordinates}} + S_{\mathrm{scv}}$.  The sum is passed to
+\texttt{set\_scratch\_size}, which reserves one block per thread.  Each
+array type has its size in the type, for example
+\texttt{double[numScsIp][nodesPerElement][spatialDim]} for
+\texttt{DndxView}, so a kernel only names the arrays it needs:
+\begin{lstlisting}
+typename Element::CoordinatesView coordinates(team.thread_scratch(0));
+typename Element::DndxView dndx(team.thread_scratch(0));
+\end{lstlisting}
+Each line takes the next piece of the thread's block; nothing is allocated.
+The arrays are made once per thread, before the element loop, and reused for
+every element that thread processes.  The size functions return Kokkos'
+\texttt{shmem\_size()}, which includes the alignment padding of each piece.
+A face:element kernel stores the element's gradients at the face integration
+points in \texttt{FaceDndxView<FaceElement>}, sized by the pair, so one
+element class serves every kind of face it has.
+
+\subsection{Change of the Scratch Layout}\label{sec:scratchlayout}
+
+The kernels first requested their scratch as one piece and divided it by
+hand:
+\begin{lstlisting}
+double* ptr = static_cast<double*>(
+  team.thread_scratch(0).get_shmem(coordinatesBytes + dndxBytes));
+typename Element::CoordinatesView coordinates(ptr, nodesPerElement, spatialDim);
+ptr += coordinatesBytes / sizeof(double);
+typename Element::DndxView dndx(ptr, numScsIp, nodesPerElement, spatialDim);
+\end{lstlisting}
+Kokkos now does the division, one view per call to
+\texttt{thread\_scratch(0)}.  This removed about 1000 lines from 26
+algorithms, together with the pointer arithmetic and the extents repeated in
+every kernel.
+
+\paragraph{What moves in memory.}
+The reservation is still one block per thread, made by
+\texttt{set\_scratch\_size}, slightly larger because each view carries its
+own alignment padding.  With one thread per team (Kokkos Serial) the arrays
+follow each other as before.  With several threads per team, as on a GPU,
+the order changes, here for threads $t_0$, $t_1$ and arrays $A$, $B$:
+\begin{center}
+\begin{tabular}{ll}
+one request, divided by hand & $A_{t_0}\,B_{t_0}\;\;A_{t_1}\,B_{t_1}$ \\
+one view per request & $A_{t_0}\,A_{t_1}\;\;B_{t_0}\,B_{t_1}$
+\end{tabular}
+\end{center}
+In both, the entries of one thread's array are contiguous, so the threads of
+a team do not read adjacent entries at the same time in either form.
+
+\paragraph{Rules.}
+Kokkos places a piece from the thread's rank and the sizes requested so
+far, so every thread of a team must make the same views in the same order.
+The kernels do: the views are made at the top, outside any condition and
+before the \texttt{TeamThreadRange}, and a bucket has one topology.  Every
+view must be counted in the sum passed to \texttt{set\_scratch\_size}; one
+that does not fit has a null pointer.
+
+\paragraph{Measured (CPU, Kokkos Serial).}
+All tests pass with unchanged results.  Assembly time against the earlier
+form, one rank, paired runs: heat conduction Tet4 (fused) $+0.8\%$, duct
+Tet4 $-0.2\%$, duct Tet10 $-2.9\%$.  The executable grew by $0.02\%$.
+
+\paragraph{To be tested (GPU).}
+Neither form has been run on a GPU, so the effect of the new order is not
+known.  When a CUDA or HIP build exists:
+\begin{itemize}
+\item run the tests with Kokkos debug and bounds checks, which report a
+scratch request that does not fit;
+\item time assembly in both forms for the duct on Tet4 and Tet10, whose
+momentum kernels use the most scratch;
+\item repeat with the team size fixed at 1 and at the \texttt{Kokkos::AUTO}
+value, since the two forms differ only with several threads per team.
+\end{itemize}
+If the order matters, the remedy is confined to how the views are made; the
+kernels' use of them does not change.
 
 \subsection{Ownership}
 
@@ -434,7 +504,9 @@ points mapped into the element's reference coordinates;
 Jacobian and its inverse at an arbitrary point;
 \item \texttt{face\_grad\_op<F>(face, coords, dndx)}: element shape
 function gradients at every face integration point;
-\item \texttt{face\_dndx\_scratch\_size<F>()}, \texttt{node\_location}.
+\item \texttt{FaceDndxView<F>} and \texttt{face\_dndx\_scratch\_size<F>()},
+the array \texttt{face\_grad\_op} fills and its size;
+\texttt{node\_location}.
 \end{itemize}
 Face nodes are assumed to be in element side order (permutation 0), as
 Mare-Nalu assumes; this was verified on the test mesh.
@@ -2047,6 +2119,25 @@ source at the ip \\
 $\partial N/\partial x$, $\mathbf{A}(ip, s)$, $\mu$, $\mathbf{u}$ \\
 \texttt{vector\_source\_ip} & SCV & \texttt{ip\_node(ip, s)}, $V(ip, s)$,
 vector source at the ip \\
+\texttt{momentum\_time\_ip} & SCV & \texttt{ip\_node(ip, s)}, $V(ip, s)$,
+$\rho$, $\mathbf{u}$, $\mathbf{u}^{\mathrm{old}}$, $\Delta t$ \\
+\texttt{momentum\_advection\_ip} & SCS & \texttt{lrscv(ip, s, $\cdot$)},
+$\mathbf{A}(ip, s)$, mass flux at the ip, $\mathbf{u}$ \\
+\texttt{momentum\_pressure\_ip} & SCS & \texttt{lrscv(ip, s, $\cdot$)},
+$\mathbf{A}(ip, s)$, $p$ (rhs only) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two more return a value at an integration point and assemble nothing:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Helper & Loop & Returns \\
+\midrule
+\texttt{mass\_flux\_ip} & SCS & $\rho u_j - \tau(\partial p/\partial x_j -
+G_j p)$ \\
+\texttt{open\_pressure\_bip} & open face & static pressure from the
+specified one \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2056,8 +2147,10 @@ The shape-function table is the caller's choice: the SCV table filled by
 separate algorithms (\texttt{AssembleHeatCondTimeScvElemAlg},
 \texttt{AssembleDiffusionScsElemAlg}) are a gather, the geometry, one ip
 loop of helper calls and a \texttt{sum\_into}; their results are
-bit-for-bit those of the inline loops they replaced.  In a release build
-the helpers are inlined (no helper symbol in the objects).
+bit-for-bit those of the inline loops they replaced.  Inlining is left to
+the compiler: in a release build the smaller helpers are inlined, while the
+Tet10 time, diffusion and advection helpers and the Tet4 momentum diffusion
+and advection helpers remain calls.
 
 \subsection{Fused time and diffusion: \texttt{AssembleHeatCondTimeDiffElemAlg}}
 
@@ -3931,7 +4024,9 @@ segregated components.
 \begin{enumerate}
 \item \textbf{GPU.}  Nothing has yet been compiled or run with CUDA or
 HIP (the Trilinos build is Kokkos Serial).  Needed: a CUDA/HIP build with
-STK debug checks; FE Tpetra device writes are unverified on a GPU.
+STK debug checks; FE Tpetra device writes are unverified on a GPU, and the
+speed of the thread scratch layout is unmeasured there
+(Section~\ref{sec:scratchlayout}).
 \item \textbf{Further boundary-condition kinds.}
 Each kind gets its own options and parser, as the open and inflow kinds
 have, its own sideblock list in the realm (resolved in
@@ -3972,11 +4067,11 @@ element classes (with the shifted gradient option for hexes, as
 Quad4:Wedge6 and Quad4:Hex8, and a debug check of the face permutation.
 The SCV \texttt{grad\_op} uses the constant Tet4 gradient; a Hex8 class
 must evaluate it at each SCV point.
-\item \textbf{Time integration.}  The time step is a constant passed to
-\texttt{AssembleHeatCondTimeScvElemAlg} at construction; it should come from
-the time integrator, read at each execution so that it can vary, with BDF2
-as in Mare-Nalu (Section~\ref{sec:time}).  The old state is a device copy;
-STK state rotation is the alternative.
+\item \textbf{Time integration.}  Backward Euler only; BDF2 is to be added
+(Section~\ref{sec:time}).  The algorithms already read the time step from
+the \texttt{TimeState} at each execution, so it may vary, and the BDF2
+coefficients belong there too.  The old state is a device copy; STK state
+rotation is the alternative.
 \item \textbf{Variable conductivity.}  With uniform $k$ the heat
 conduction solution does not depend on $k$; a variable-$k$ exact solution
 is needed to test the conductivity path.

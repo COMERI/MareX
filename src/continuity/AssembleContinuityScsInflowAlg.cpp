@@ -47,41 +47,9 @@ void assemble_inflow_continuity(
     ngpMesh.get_bucket(stk::topology::FACE_RANK, bucketId).size();
 
   // Per-thread scratch, reused for every face this thread processes.
-  const std::size_t coordinatesBytes =
-    FaceElement::coordinates_scratch_size();
-
-  const std::size_t areaVecBytes =
-    FaceElement::area_vec_scratch_size();
-
-  const std::size_t shapeFcnBytes =
-    FaceElement::shape_fcn_scratch_size();
-
-  double* ptr =
-    static_cast<double*>(
-      team.thread_scratch(0).get_shmem(
-        coordinatesBytes +
-        areaVecBytes +
-        shapeFcnBytes));
-
-  typename FaceElement::CoordinatesView coordinates(
-    ptr,
-    nodesPerFace,
-    spatialDim);
-
-  ptr += coordinatesBytes / sizeof(double);
-
-  typename FaceElement::AreaVecView areaVec(
-    ptr,
-    numFaceIp,
-    FaceElement::numIpInterfaces,
-    spatialDim);
-
-  ptr += areaVecBytes / sizeof(double);
-
-  typename FaceElement::ShapeFcnView shapeFcn(
-    ptr,
-    numFaceIp,
-    nodesPerFace);
+  typename FaceElement::CoordinatesView coordinates(team.thread_scratch(0));
+  typename FaceElement::AreaVecView areaVec(team.thread_scratch(0));
+  typename FaceElement::ShapeFcnView shapeFcn(team.thread_scratch(0));
 
   // The face shape functions at the integration points do not depend on the
   // face, so they are filled once per thread.

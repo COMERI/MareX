@@ -53,75 +53,12 @@ void assemble_element_time_diff(
 
   // Per-thread scratch, reused for every element this thread processes; the
   // coordinates are shared by the SCS and SCV geometry.
-  const std::size_t coordinatesBytes =
-    ScsElement::coordinates_scratch_size();
-
-  const std::size_t areaVecBytes =
-    ScsElement::area_vec_scratch_size();
-
-  const std::size_t dndxBytes =
-    ScsElement::dndx_scratch_size();
-
-  const std::size_t scsShapeFcnBytes =
-    ScsElement::shape_fcn_scratch_size();
-
-  const std::size_t scvVolumeBytes =
-    ScvElement::scv_volume_scratch_size();
-
-  const std::size_t scvShapeFcnBytes =
-    ScvElement::shape_fcn_scratch_size();
-
-  double* ptr =
-    static_cast<double*>(
-      team.thread_scratch(0).get_shmem(
-        coordinatesBytes +
-        areaVecBytes +
-        dndxBytes +
-        scsShapeFcnBytes +
-        scvVolumeBytes +
-        scvShapeFcnBytes));
-
-  typename ScsElement::CoordinatesView coordinates(
-    ptr,
-    nodesPerElement,
-    ScsElement::spatialDim);
-
-  ptr += coordinatesBytes / sizeof(double);
-
-  typename ScsElement::AreaVecView areaVec(
-    ptr,
-    ScsElement::numScsIp,
-    ScsElement::numIpInterfaces,
-    ScsElement::spatialDim);
-
-  ptr += areaVecBytes / sizeof(double);
-
-  typename ScsElement::DndxView dndx(
-    ptr,
-    ScsElement::numScsIp,
-    nodesPerElement,
-    ScsElement::spatialDim);
-
-  ptr += dndxBytes / sizeof(double);
-
-  typename ScsElement::ShapeFcnView scsShapeFcn(
-    ptr,
-    ScsElement::numScsIp,
-    nodesPerElement);
-
-  ptr += scsShapeFcnBytes / sizeof(double);
-
-  typename ScvElement::ScvVolumeView scvVolume(
-    ptr,
-    ScvElement::numScvIp,
-    ScvElement::numIpVolumes);
-
-  ptr += scvVolumeBytes / sizeof(double);
-
-  typename ScvElement::ShapeFcnView scvShapeFcn(
-    ptr,
-    ScvElement::numScvIp,
-    nodesPerElement);
+  typename ScsElement::CoordinatesView coordinates(team.thread_scratch(0));
+  typename ScsElement::AreaVecView areaVec(team.thread_scratch(0));
+  typename ScsElement::DndxView dndx(team.thread_scratch(0));
+  typename ScsElement::ShapeFcnView scsShapeFcn(team.thread_scratch(0));
+  typename ScvElement::ScvVolumeView scvVolume(team.thread_scratch(0));
+  typename ScvElement::ShapeFcnView scvShapeFcn(team.thread_scratch(0));
 
   // The shape-function tables do not depend on the element, so they are
   // filled once per thread; the SCV table is shifted for a lumped mass.
