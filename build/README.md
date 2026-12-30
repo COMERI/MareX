@@ -1,3 +1,7 @@
+# Design Documents
+
+Design documents are provided in LaTeX form and are located in [design_documents](../design_documents/).
+
 # Building MareX
 
 MareX needs MPI, a C++20 compiler, BLAS/LAPACK, Trilinos (STK, Kokkos, Tpetra, Belos, Ifpack2, Zoltan2, SEACAS) with its I/O libraries, and yaml-cpp. The steps below build every library from source into one install tree, in dependency order.
