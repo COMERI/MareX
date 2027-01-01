@@ -1753,7 +1753,8 @@ q_w = -k\,\frac{\partial T}{\partial x_j}A_j
 \frac{1}{L} = \sum_{\text{face nodes } c}
 \frac{\partial N_c}{\partial x_j}\frac{A_j}{|\mathbf{A}|},
 \]
-with $\sigma = 2$ (Mare-Nalu's penalty factor), $k$, $T_{\mathrm{bip}}$
+with $\sigma$ the input \texttt{temperature\_penalty\_factor} (default 4),
+$k$, $T_{\mathrm{bip}}$
 and $T_{w,\mathrm{bip}}$ interpolated from the face nodes with the face
 shape functions, and the gradient term using
 all element nodes.  For a Tet4, $1/L = 1/h$, the inverse distance from
@@ -2200,14 +2201,16 @@ MareX has no Dirichlet rows: every specified value is imposed weakly.
 F_i = \dot m\,u_i^{\mathrm{bc}} - \tau_{ij}A_j
 + \lambda\,(u_i - u_i^{\mathrm{bc}})\,|\mathbf{A}|,
 \qquad
-\dot m = (\rho u_j^{\mathrm{mass}})A_j,\quad
-\lambda = 2\mu/L,\quad
+\dot m = (\rho u_j^{\mathrm{mass}})A_j,\;\;
+\lambda = \gamma_u\mu/L,\;\;
 1/L = \sum_{\text{face nodes}}\frac{\partial N}{\partial x_j}A_j/|\mathbf{A}|,
 \]
 with the full stress from the element gradients (diagonal and transpose
 parts implicit, the dilatation part explicit and scaled) and
 $u^{\mathrm{bc}}$ the nodal field \texttt{velocity\_bc} interpolated to the
-ip.  \texttt{velocity\_bc} is set per sideblock by
+ip.  The factor $\gamma_u$ is the input \texttt{velocity\_penalty\_factor}
+(default 4; on Tet10 a factor of 2 is unstable at the higher cell Reynolds
+numbers, Section~\ref{sec:nso}).  \texttt{velocity\_bc} is set per sideblock by
 \texttt{ConstantBoundaryData} from \texttt{wall\_user\_data: velocity}
 (three values; no slip when absent).
 
@@ -2372,7 +2375,7 @@ that is not kept.
 \paragraph{Results.}  Stokes flow
 (\texttt{[lumped\_time, diffusion, pressure]}), marched from rest to steady
 state with a growing step (first step $10^{-4}$, change factor 1.25, target
-Courant number 50):
+Courant number 50), with a velocity and an open penalty factor of 2:
 \begin{center}
 \small
 \begin{tabular}{lrlll}
@@ -2389,24 +2392,31 @@ $5.80\times10^{-4}$ \\
 On the same elements Tet10 is 47 ($L_\infty$) to 67 ($L_1$) times more
 accurate.  The profile is quadratic, which Tet10 represents exactly, so its
 error is that of the wall geometry and the open ends; Tet4 carries its full
-$O(h^2)$ error.  Tet4 is the test \texttt{cvfemPipePressureDropStokesTet4}; Tet10
+$O(h^2)$ error.  Tet4 with the default factors of 4 is the test
+\texttt{cvfemPipePressureDropStokesTet4}, with half the error: $L_\infty$
+$6.19\times10^{-2}$, $L_1$ and $L_2$ $1.96\times10^{-2}$.  Tet10
 is too slow for the test suite (275 s on 8 ranks).
 
 \paragraph{Prescribed pressure.}  \texttt{cvfemPipePrescribedPressure} solves
 the same flow with the exact pressure $p = G(L - z)$, $L = 0.2$, as the initial
 condition and \texttt{solve\_continuity: no} (Section~\ref{sec:lowmach}).
 Momentum, \texttt{[diffusion, pressure]}, is then linear and steady, and one
-solve gives the answer (GMRES with Jacobi, tolerance $10^{-8}$):
+solve gives the answer (GMRES with Jacobi, tolerance $10^{-8}$; $\gamma_u$ is
+\texttt{velocity\_penalty\_factor}, 4 in the tests):
 \begin{center}
 \small
-\begin{tabular}{lrlll}
+\begin{tabular}{llrlll}
 \toprule
-Mesh & GMRES its & $L_\infty$ & $L_1$ & $L_2$ \\
+Mesh & $\gamma_u$ & GMRES its & $L_\infty$ & $L_1$ & $L_2$ \\
 \midrule
-Tet4 & 87 & $9.33\times10^{-2}$ & $3.95\times10^{-2}$ &
+Tet4 & 2 & 87 & $9.33\times10^{-2}$ & $3.95\times10^{-2}$ &
 $3.84\times10^{-2}$ \\
-Tet10 & 322 & $1.99\times10^{-3}$ & $5.78\times10^{-4}$ &
+ & 4 & 86 & $6.28\times10^{-2}$ & $1.96\times10^{-2}$ &
+$1.96\times10^{-2}$ \\
+Tet10 & 2 & 322 & $1.99\times10^{-3}$ & $5.78\times10^{-4}$ &
 $5.72\times10^{-4}$ \\
+ & 4 & 304 & $1.26\times10^{-3}$ & $3.52\times10^{-4}$ &
+$3.44\times10^{-4}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2418,7 +2428,7 @@ The geometry matters.  With diffusion and a body force of 200 in place of
 the pressure, Tet10 with only the wall edge midpoints projected gives $L_2 =
 4.4\times10^{-3}$, and with straight edges $8.1\times10^{-2}$, worse than
 Tet4.  Tet4 itself is about 1.5 times worse on the snapped mesh than on the
-faceted one ($L_2$ $2.60\times10^{-2}$), where the wall error partly cancels
+faceted one ($L_2$ $2.60\times10^{-2}$, both with $\gamma_u = 2$), where the wall error partly cancels
 the discretization error.
 
 \section{Low-Mach Flow}\label{sec:lowmach}
@@ -2444,7 +2454,8 @@ on the device; nothing is stored at integration points.
 \begin{itemize}
 \item \emph{Momentum terms} (\texttt{pde\_contributions: velocity}):
 \texttt{time}, \texttt{lumped\_time}, \texttt{advection},
-\texttt{diffusion}, \texttt{pressure}, \texttt{body\_force}, and the fused
+\texttt{diffusion}, \texttt{pressure}, \texttt{body\_force},
+\texttt{nso\_2nd\_alt} (Section~\ref{sec:nso}), and the fused
 \texttt{time\_advection\_diffusion} and
 \texttt{lumped\_time\_advection\_diffusion}.  A fused term counts as each
 of its terms and each term appears at most once.  Navier--Stokes flow is
@@ -2508,13 +2519,42 @@ a penalty,
 \[
 \dot m = \dot m_j A_j + \tau\,\lambda\,|\mathbf{A}|\,(p_{\mathrm{ip}} -
 p_{\mathrm{open}}),\qquad
-\lambda = \frac{2}{L},\quad \frac{1}{L} = \sum_{\mathrm{face\ nodes}}
+\lambda = \frac{\gamma_p}{L},\quad \frac{1}{L} = \sum_{\mathrm{face\ nodes}}
 \frac{\partial N_c}{\partial x_j}\frac{A_j}{|\mathbf{A}|},
 \]
 on the face:element pair, with $p_{\mathrm{open}}$ from
 \texttt{open\_pressure\_bip}: the specified static pressure, or with
 \texttt{use\_total\_pressure: yes} the total pressure
-$p_{\mathrm{bc}} - \frac{1}{2}\rho u_n^2$ where fluid is entrained.
+$p_{\mathrm{bc}} - \frac{1}{2}\rho u_n^2$ where fluid is entrained.  The open
+mass flux, stabilization and penalty included, is one helper
+(\texttt{open\_mass\_flux\_bip}).  The penalty is the term
+$\tau\lambda\,(p_{\mathrm{ip}} - p_{\mathrm{open}})\,n_j$ of the vector, so
+the callers form $\dot m = \dot m_j A_j$ per interface as in the interior.  It
+is used by continuity and by the momentum open
+advection, so both see the same mass flow; the penalty is part of the $\dot m$
+that continuity balances, so mass is conserved for any $\gamma_p$.
+
+\paragraph{The open penalty factor.}  $\gamma_p$ is the input
+\texttt{open\_penalty\_factor} (default 4).  If it is too small, the nonlinear
+iteration multiplies the pressure error near the open boundary every time, and
+the solution grows without bound, sooner with more iterations per step.  A
+linear one-dimensional analysis of the scheme (open at one end, wall at the
+other) gives the smallest $\gamma_p$ for which the iteration contracts:
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+$\nu\Delta t/h^2$ & 0.5 & 2 & 10 & $\to\infty$ \\
+\midrule
+lumped $G p$ & 0.65 & 1.06 & 1.40 & 2 \\
+consistent-mass $G p$ & 1.42 & 2.10 & 2.70 & 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The consistent mass needs twice the penalty because its $G p$ responds more
+strongly at the boundary node.  The analysis is a guide, not a bound for
+tetrahedra: the ducts of Section~\ref{sec:duct} with a consistent-mass $G p$
+grow without bound with $\gamma_p = 2$ and reach a steady state with 4.
 
 \subsection{Projected pressure gradient}\label{sec:gradp}
 
@@ -2525,8 +2565,28 @@ boundaries with $p_{\mathrm{open}}$
 (\texttt{ComputeNodalGradPressureScsOpenAlg}), divided by the dual volume.
 It is timed as \texttt{misc}.  Every exposed face must be in some boundary
 condition: a face in none gets no closure, and the gradient at its nodes is
-wrong.  $G p$ is exact for a linear pressure.  It is not design order for Tet10; a
-consistent-mass projection (a linear solve) is an open item.
+wrong.  $G p$ is exact for a linear pressure.  The lumped form is not design
+order for Tet10.
+
+\paragraph{Consistent mass.}  With \texttt{consistent\_mass\_matrix\_png:
+pressure: yes}, $G_jp$ solves
+\[
+\int_V G_jp\,dV = \int_S p\,n_j\,dS
+\]
+with $G_jp$ interpolated by the element shape functions, a linear system of
+three dofs per node (\texttt{ProjectedNodalGradientEquationSystem}).  It needs a solver for \texttt{dpdx} in
+\texttt{solver\_system\_specification}; the matrix is constant on a fixed
+mesh, so Jacobi with \texttt{keep} is enough.  The interior algorithm is
+\texttt{AssembleProjectedNodalGradElemSolverAlg}; the boundary terms are
+right-hand side only.  There is no Dirichlet condition.
+
+The system is not tied to pressure: it takes the names of the scalar and of
+its gradient, and the system that owns it gives, for each type of boundary
+condition, the nodal field that closes the surface integral
+(\texttt{set\_data\_map}).  Continuity maps walls, inflows and symmetry planes
+to \texttt{pressure} and open boundaries to \texttt{pressure\_bc}.  A missing
+entry throws.  \texttt{use\_total\_pressure} throws with the consistent mass,
+because the open pressure is then not a nodal field (Section~\ref{sec:open}).
 
 \subsection{Momentum advection}
 
@@ -2542,9 +2602,58 @@ velocity is advected (implicit); entering, the normal velocity is $\dot
 m/(\rho|\mathbf{A}|)$ and the tangential part comes from
 \texttt{open\_velocity\_bc}.
 
-There is no upwinding: stabilization will be residual based (NSO).  The
-central scheme is not diagonally dominant at large cell P\'eclet numbers,
+There is no upwinding; the stabilization is residual based
+(Section~\ref{sec:nso}).  The central scheme is not diagonally dominant at large cell P\'eclet numbers,
 so the time term must dominate during a start-up (below).
+
+\subsection{Nonlinear stabilization (NSO)}\label{sec:nso}
+
+The term \texttt{nso\_2nd\_alt} (\texttt{AssembleMomentumNsoElemSolverAlg},
+helper \texttt{momentum\_nso\_ip}) adds, for each velocity component $k$, the
+flux
+\[
+F_k = -\nu_k\,g^{ij}\frac{\partial u_k}{\partial x_j}A_i,\qquad
+\nu_k = \min\left(0.1\sqrt{\rho u_i\,g_{ij}\,\rho u_j},\;
+\frac{|R_k|}{\sqrt{\partial_i u_k\,g^{ij}\,\partial_j u_k}}\right),
+\]
+\[
+R_k = \frac{\partial\rho u_j u_k}{\partial x_j}
+ - u_k\frac{\partial\rho u_j}{\partial x_j}
+ - \rho u_j\frac{\partial u_k}{\partial x_j}.
+\]
+$R_k$ is zero for the exact solution: it is the difference between the
+interpolated product and the product of interpolated values.  It needs only
+nodal density and velocity, no second derivatives and no projected velocity
+gradient.  The first entry of the minimum is a tenth of the first-order upwind
+viscosity.  The metric tensors $g_{ij}$ and $g^{ij}$
+(\texttt{metric\_tensor}) come from the four barycentric gradients, so they do
+not depend on the node order of the tetrahedron.  The Jacobian is
+$-\nu_k\,g^{ij}\,\partial N_c/\partial x_j\,A_i$ on the diagonal blocks, with
+$\nu_k$ held fixed; the derivative of $\nu_k$, which would couple the
+components, is left out, so the residual is exact and the matrix approximate.
+
+\paragraph{When it is needed.}  The central operator on a periodic Tet4 mesh
+is neutral.  On Tet10 the inviscid operator slowly amplifies some modes; the
+viscosity removes the growth at a cell Reynolds number $Re_h = \rho|u|h/\mu$
+of 30 but not at 300.  The ducts of Section~\ref{sec:duct} on the Tet10 mesh,
+with the friction Reynolds number $Re_\tau$ on the half height and \texttt{open\_penalty\_factor} 4:
+\begin{center}
+\small
+\begin{tabular}{llll}
+\toprule
+$Re_\tau$ & $\gamma_u$ & without NSO & with NSO \\
+\midrule
+5.5 & 2 & stable, lumped and consistent $G p$ & stable \\
+17 & 2 & unstable, lumped $G p$ & stable, consistent $G p$ \\
+17 & 4 & stable with lumped $G p$, unstable with consistent & stable \\
+55 & 4 & unstable & stable, Courant number 1 to 5 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Impulsive starts at high Reynolds number need a small first step with
+adaptive growth.  The term costs accuracy where the flow is resolved: at
+$Re_\tau = 5.5$ the outlet velocity error of the Tet10 duct rises from
+$1.8\times10^{-4}$ to $1.3\times10^{-3}$, so it is not on by default.
 
 \subsection{Momentum pressure}\label{sec:pressure}
 
@@ -2594,7 +2703,8 @@ functions) or consistent.  \texttt{AssembleMomentumTimeAdvDiffElemAlg}
 Before the initial output (\texttt{initial\_work}) $G p$ is computed and the
 lagged fields copied.  Each
 nonlinear iteration solves momentum, then continuity, then copies the
-lagged fields, recomputes $G p$ and projects the velocity,
+lagged fields, recomputes $G p$ (a linear solve with the consistent mass) and
+projects the velocity,
 \[
 u_i \leftarrow u_i - \frac{\tau}{\rho}\left(G_i p - G_i p^{\mathrm{lagged}}\right),
 \]
@@ -2656,8 +2766,9 @@ A $1\times2\times10$ duct: uniform inflow of 1 at one end, open at zero
 pressure at the other, walls at $y = \pm1$ and symmetry planes at
 $x = \pm0.5$, with $\rho = 10^{-3}$ and $\mu = 10^{-4}$.  The developed flow
 is that between two plates, $u_z = 1.5(1 - y^2)$ with $\partial p/\partial z =
--3\times10^{-4}$.  After 100 adaptive steps (target Courant number 2), on
-the same 11,897 elements:
+-3\times10^{-4}$.  After 100 adaptive steps (target Courant number 2), with
+the lumped $G p$ and velocity and open penalty factors of 2, on the same
+11,897 elements:
 \begin{center}
 \small
 \begin{tabular}{lrlll}
@@ -2807,7 +2918,7 @@ list entry with a type is a single-key map, e.g.\
 Required keys are marked with $\ast$; defaults are given in parentheses.
 
 \begin{center}
-\small
+\footnotesize
 \begin{tabular}{p{0.25\textwidth}p{0.68\textwidth}}
 \toprule
 Block & Keys \\
@@ -2852,9 +2963,14 @@ parts), \texttt{specifications}: list of \texttt{name}, \texttt{type}
 (\texttt{constant} only), \texttt{value} \\
 \texttt{solution\_options} & \texttt{name},
 \texttt{divU\_stress\_scaling} (0; Section~\ref{sec:momentum}),
+\texttt{temperature\_penalty\_factor} (4; Section~\ref{sec:heat}),
+\texttt{velocity\_penalty\_factor} (4; Section~\ref{sec:weakvelocity}) and
+\texttt{open\_penalty\_factor} (4; Section~\ref{sec:lowmach}), all positive;
 \texttt{options}: list of single-key entries, \texttt{pde\_contributions}
-(dof to a list of terms) or \texttt{source\_term\_parameters} (dof to a
-list of numbers; the momentum body force) \\
+(dof to a list of terms), \texttt{source\_term\_parameters} (dof to a
+list of numbers; the momentum body force) or
+\texttt{consistent\_mass\_matrix\_png} (\texttt{pressure}$\ast$: \texttt{yes}
+or \texttt{no}; absent is lumped; Section~\ref{sec:gradp}) \\
 \texttt{boundary\_conditions} (list) &
 \texttt{wall\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{wall\_user\_data} (names to
@@ -3366,7 +3482,7 @@ never fills a boundary field itself.  Heat conduction registers
 \subsection{Wall types}
 
 \begin{description}
-\item[\texttt{temperature}] Weak wall temperature (penalty, factor 2):
+\item[\texttt{temperature}] Weak wall temperature (penalty, \texttt{temperature\_penalty\_factor}):
 \texttt{AssembleDiffusionScsPenaltyWallAlg}, a face:element algorithm,
 type \texttt{WALL}.  Data: \texttt{temperature\_bc}, a nodal field
 interpolated to the face integration points.  With
@@ -3595,6 +3711,8 @@ Jacobi, \texttt{recompute} & 1 and 2, $10^{-10}$ \\
 \texttt{cvfemDuctInflowTet4}, & \texttt{lumped\_time\_advection\_} &
 symmetric GS, \texttt{reuse}; & 4, $10^{-10}$ \\
 \quad\texttt{Tet10} & \quad\texttt{diffusion}, \texttt{pressure} & MueLu, \texttt{keep} & \\
+\texttt{cvfemDuctInflowHigh-} & the same and & the same & 4, $10^{-10}$ \\
+\quad\texttt{ReTet10} & \quad\texttt{nso\_2nd\_alt} & & \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -3602,6 +3720,11 @@ The duct tests (Section~\ref{sec:duct}) run 30 steps, while the norm is well
 above the tolerance.  Their solvers depend on the partition (the Tet4 norm
 differs by $1.3\times10^{-10}$ between 1 and 2 ranks), so they run on one
 rank count.  They are the tests of the symmetry condition and of Tet10 flow.
+Both Tet10 ducts use the consistent-mass $G p$ (Jacobi, \texttt{keep}) and
+\texttt{time\_advection\_diffusion}, since Tet10 has no lumped mass.
+\texttt{cvfemDuctInflowHighReTet10} has a hundredth of the viscosity
+($Re_\tau = 55$) and runs 20 steps with the default penalty factors;
+without the NSO term it fails within 15.
 The heat-conduction gold files serve both rank counts.  To accept a new result, copy
 \texttt{<name>.norm} over the gold file.  Accuracy against the exact
 solution is the unit test's job: the regression input's linear tolerance
@@ -3633,7 +3756,9 @@ pressures of 40 and 0, 60 adaptive steps (the first $10^{-4}$, target Courant
 number 50, change factor 1.25) to steady state.  The 2-rank norms match the
 gold to about $10^{-11}$.
 \item \texttt{cvfemPipePressureDropTet4}: the same pressures with advection,
-the first 20 adaptive steps from rest (target Courant number 0.2).  A
+the first 20 adaptive steps from rest (target Courant number 0.2), with
+\texttt{open\_penalty\_factor} 2 (with 4 the 2-rank norms differ by
+$6\times10^{-8}$, above the tolerance).  A
 regression test: the norms measure the distance from the steady profile.  The
 2-rank norms match the gold to $7\times10^{-9}$.
 \item \texttt{cvfemPipeInflowTet4}: a uniform inflow of 2.5 (the mean of the
@@ -3641,7 +3766,7 @@ parabola) to an open boundary, $Re = \rho U D/\mu = 50$, target Courant number
 2.  100 steps reach steady state (the norms are within $10^{-4}$ of their
 final values); the flow develops in about 3 of the 10 diameters.  The norms
 are the error of the developed profile at the outlet (\texttt{surface\_1}):
-$L_\infty$ 0.0658, $L_1$ 0.0353, $L_2$ 0.0354.  The 2-rank norms match the
+$L_\infty$ 0.0580, $L_1$ 0.0314, $L_2$ 0.0293.  The 2-rank norms match the
 1-rank ones to $1.5\times10^{-10}$: the partition-dependent solver error dies
 out with the residual, while after 20 steps it is $3\times10^{-7}$.
 \end{itemize}
@@ -3768,6 +3893,25 @@ total number of nodes on the perturbed Tet4 and Tet10 cubes ($N = 8, 16,
 Tet10 series.}
 \label{fig:convergence}
 \end{figure}
+
+\paragraph{Wall penalty factor.}  The series above sets
+\texttt{temperature\_penalty\_factor} to 2, Mare-Nalu's value.  The factor does
+not change the order; a larger one lowers the error until the interior error
+dominates.  $L_2$ on the finest mesh and order on the finest pair:
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+Factor & \multicolumn{2}{c}{Tet4} & \multicolumn{2}{c}{Tet10} \\
+\midrule
+1 & $4.59\times10^{-3}$ & 1.98 & $5.64\times10^{-6}$ & 3.73 \\
+2 & $2.21\times10^{-3}$ & 2.00 & $4.11\times10^{-6}$ & 3.58 \\
+4 & $1.03\times10^{-3}$ & 2.02 & $3.48\times10^{-6}$ & 3.47 \\
+8 & $4.75\times10^{-4}$ & 2.05 & $3.20\times10^{-6}$ & 3.40 \\
+16 & $2.79\times10^{-4}$ & 2.03 & $3.07\times10^{-6}$ & 3.38 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection{Comparison with Mare-Nalu}
 
@@ -3994,10 +4138,16 @@ face in none gives a wrong projected pressure gradient at its nodes
 design-order scheme: three-point BDF2 (a third state, $\gamma$ coefficients
 in the time helpers, backward Euler on the first step, $\tau =
 \Delta t/\gamma_1$); a $\partial\rho/\partial t$ term in continuity
-(right-hand side only); a design-order $G p$ by a consistent-mass
-projection (a linear solve).  A mass-balance report.  Residual-based
-stabilization (NSO), no upwinding.  Enthalpy, and
+(right-hand side only).  A mass-balance report.  Enthalpy, and
 transfers between realms (Section~\ref{sec:eqsys}).
+\item \textbf{Open pressure as a field.}  One algorithm that computes the
+boundary pressure, the total pressure included, before the first step and
+after each continuity solve, would give every user of the open pressure the
+same value and allow a total pressure with the consistent-mass $G p$.
+\item \textbf{Consistent-mass $G p$ and NSO.}  On Tet10 the consistent-mass
+duct approaches its steady state much more slowly than the lumped one (residual
+$10^{-8}$ against $10^{-12}$ after 70 steps), and the runs with NSO level off
+between $2$ and $7\times10^{-8}$; neither is explained.
 \item \textbf{Element matrices as views.}  The helpers index the flat
 element \texttt{lhs} and \texttt{rhs} by hand
 (\texttt{lhs[(il*nDim + i)*numRows + ic*nDim + j]}).  Views with fixed

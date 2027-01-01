@@ -331,10 +331,23 @@ MaterialPropertyOptions parse_material_properties(const YAML::Node& node)
 void parse_solution_options(const YAML::Node& node, RealmOptions& realm)
 {
   const std::string where = "solution_options";
-  check_keys(node, where, {"name", "divU_stress_scaling", "options"});
+  check_keys(node, where, {"name", "divU_stress_scaling",
+                           "temperature_penalty_factor",
+                           "velocity_penalty_factor", "open_penalty_factor",
+                           "options"});
 
   realm.divUStressScaling =
     optional(node, "divU_stress_scaling", realm.divUStressScaling, where);
+
+  const auto penalty_factor = [&](const std::string& key, double& factor) {
+    factor = optional(node, key, factor, where);
+    if (factor <= 0.0) {
+      input_error(node[key], where, key + " must be positive");
+    }
+  };
+  penalty_factor("temperature_penalty_factor", realm.temperaturePenaltyFactor);
+  penalty_factor("velocity_penalty_factor", realm.velocityPenaltyFactor);
+  penalty_factor("open_penalty_factor", realm.openPenaltyFactor);
 
   for (const YAML::Node& entry : node["options"]) {
     const auto [option, body] = single_entry(entry, where);
@@ -345,6 +358,11 @@ void parse_solution_options(const YAML::Node& node, RealmOptions& realm)
     else if (option == "source_term_parameters") {
       realm.sourceTermParameters =
         body.as<std::map<std::string, std::vector<double>>>();
+    }
+    else if (option == "consistent_mass_matrix_png") {
+      check_keys(body, option, {"pressure"});
+      realm.consistentMassPressureGradient =
+        required<bool>(body, "pressure", option);
     }
     else {
       input_error(entry, where, "unknown option '" + option + "'");
@@ -605,6 +623,12 @@ RealmOptions parse_realm(const YAML::Node& node)
   if (node["solution_options"]) {
     parse_solution_options(node["solution_options"], realm);
   }
+  if (realm.consistentMassPressureGradient
+      && realm.solverSpecification.count("dpdx") == 0) {
+    input_error(node["solution_options"], where,
+                "consistent_mass_matrix_png for pressure needs a linear solver"
+                " for dpdx in solver_system_specification");
+  }
   for (const YAML::Node& bc : node["boundary_conditions"]) {
     if (bc["open_boundary_condition"]) {
       realm.openBoundaryConditions.push_back(parse_open_bc(bc));
@@ -828,6 +852,11 @@ void print_options(std::ostream& os, const SimulationOptions& options)
       print_vector(os, parameters);
       os << "\n";
     }
+    os << "      projected pressure gradient mass matrix "
+       << (r.consistentMassPressureGradient ? "consistent" : "lumped") << "\n";
+    os << "      temperature penalty factor " << r.temperaturePenaltyFactor << "\n";
+    os << "      velocity penalty factor " << r.velocityPenaltyFactor << "\n";
+    os << "      open penalty factor " << r.openPenaltyFactor << "\n";
     os << "      div(u) stress scaling " << r.divUStressScaling << "\n";
     for (const InitialConditionOptions& ic : r.initialConditions) {
       os << "    initial condition " << ic.name << " on ";

@@ -12,6 +12,7 @@
 #include "boundary_data/ConstantBoundaryData.h"
 #include "continuity/AssembleContinuityScsElemAlg.h"
 #include "continuity/AssembleContinuityScsInflowAlg.h"
+#include "equation_system/ProjectedNodalGradientEquationSystem.h"
 #include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "gradient/ComputeNodalGradPressureScsOpenAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
@@ -24,14 +25,12 @@
 #include <stk_io/IossBridge.hpp>
 
 #include <memory>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 
 namespace mare{
 namespace{
-
-// Penalty factor of the weak open pressure.
-constexpr double penaltyFactor = 2.0;
 
 // A field another system of the realm declared.
 stk::mesh::Field<double>& realm_field(Realm& realm, const char* name)
@@ -70,6 +69,17 @@ ContinuityEquationSystem::ContinuityEquationSystem(
     throw std::runtime_error(
       "Continuity " + name() + ": the pressure linear solver must use muelu");
   }
+
+  if (realm_.options().consistentMassPressureGradient) {
+    EquationSystemOptions pngOptions = options;
+    pngOptions.name = "PNGradPEQS";
+    pngEqs_ = std::make_unique<ProjectedNodalGradientEquationSystem>(
+      realm, pngOptions, "pressure", "dpdx");
+    pngEqs_->set_data_map(WALL, "pressure");
+    pngEqs_->set_data_map(INFLOW, "pressure");
+    pngEqs_->set_data_map(SYMMETRY, "pressure");
+    pngEqs_->set_data_map(OPEN, "pressure_bc");
+  }
 }
 
 ContinuityEquationSystem::~ContinuityEquationSystem() = default;
@@ -98,6 +108,28 @@ ContinuityEquationSystem::register_nodal_fields(const stk::mesh::PartVector& par
   }
 
   register_solution("pressure", *pressure_, *pTmp_, parts);
+
+  if (pngEqs_) {
+    pngEqs_->register_nodal_fields(parts);
+  }
+}
+
+void
+ContinuityEquationSystem::initialize_linear_system()
+{
+  EquationSystem::initialize_linear_system();
+  if (pngEqs_) {
+    pngEqs_->initialize_linear_system();
+  }
+}
+
+void
+ContinuityEquationSystem::initialize_connectivity()
+{
+  EquationSystem::initialize_connectivity();
+  if (pngEqs_) {
+    pngEqs_->initialize_connectivity();
+  }
 }
 
 void
@@ -111,8 +143,15 @@ ContinuityEquationSystem::register_wall_bc_fields(
 void
 ContinuityEquationSystem::register_open_bc_fields(
   stk::mesh::Part& part,
-  const OpenBoundaryConditionOptions& /*bc*/)
+  const OpenBoundaryConditionOptions& bc)
 {
+  // The consistent gradient takes pressure_bc as a static pressure.
+  if (pngEqs_ && bc.useTotalPressure) {
+    throw std::runtime_error(
+      "Continuity " + name() + ": open boundary " + bc.name +
+      " cannot use a total pressure with consistent_mass_matrix_png");
+  }
+
   // Weak implementation (penalty-based); nodal specified pressure.
   pressureBc_ = &realm_.meta().declare_field<double>(stk::topology::NODE_RANK,
                                                      "pressure_bc");
@@ -137,19 +176,24 @@ ContinuityEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
   }
 
   // Projected nodal gradient; interior SCS contribution.
-  if (!gradDriver_) {
-    gradDriver_ =
-      std::make_unique<ComputeNodalGradScalarDriver>(realm_.bulk(), *dpdx_);
+  if (pngEqs_) {
+    pngEqs_->register_interior_algorithm(part);
   }
-  gradDriver_->add_algorithm<ComputeNodalGradScalarScsElemAlg>(
-    INTERIOR, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-    *pressure_, *dpdx_);
+  else {
+    if (!gradDriver_) {
+      gradDriver_ =
+        std::make_unique<ComputeNodalGradScalarDriver>(realm_.bulk(), *dpdx_);
+    }
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsElemAlg>(
+      INTERIOR, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *pressure_, *dpdx_);
+  }
 }
 
 void
 ContinuityEquationSystem::register_wall_bc(
   stk::mesh::Part* part,
-  const WallBoundaryConditionOptions& /*bc*/)
+  const WallBoundaryConditionOptions& bc)
 {
   // Mass flow through the wall (blowing), set by momentum's boundary data.
   driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
@@ -157,9 +201,14 @@ ContinuityEquationSystem::register_wall_bc(
     realm_field(realm_, "velocity_bc_blowing"), realm_.time_state());
 
   // Gradient closure with the pressure itself.
-  gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
-    WALL, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-    *pressure_, *dpdx_);
+  if (pngEqs_) {
+    pngEqs_->register_wall_bc(part, bc);
+  }
+  else {
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+      WALL, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *pressure_, *dpdx_);
+  }
 }
 
 void
@@ -180,18 +229,23 @@ ContinuityEquationSystem::register_open_bc(
   driver_->add_algorithm<AssembleContinuityScsOpenAlg>(
     OPEN, part, realm_.coordinates(), density, velocity, *pressure_,
     *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_state(),
-    penaltyFactor);
+    realm_.options().openPenaltyFactor);
 
   // Gradient closure with the open pressure.
-  gradDriver_->add_algorithm<ComputeNodalGradPressureScsOpenAlg>(
-    OPEN, part, realm_.coordinates(), realm_.dual_nodal_volume(), density,
-    velocity, *pressureBc_, *totalPressureFactor_, *dpdx_);
+  if (pngEqs_) {
+    pngEqs_->register_open_bc(part, bc);
+  }
+  else {
+    gradDriver_->add_algorithm<ComputeNodalGradPressureScsOpenAlg>(
+      OPEN, part, realm_.coordinates(), realm_.dual_nodal_volume(), density,
+      velocity, *pressureBc_, *totalPressureFactor_, *dpdx_);
+  }
 }
 
 void
 ContinuityEquationSystem::register_inflow_bc(
   stk::mesh::Part* part,
-  const InflowBoundaryConditionOptions& /*bc*/)
+  const InflowBoundaryConditionOptions& bc)
 {
   // Mass flow of the specified velocity, set by momentum's boundary data.
   driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
@@ -199,29 +253,56 @@ ContinuityEquationSystem::register_inflow_bc(
     realm_field(realm_, "velocity_bc_mass"), realm_.time_state());
 
   // Gradient closure with the pressure itself.
-  gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
-    INFLOW, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-    *pressure_, *dpdx_);
+  if (pngEqs_) {
+    pngEqs_->register_inflow_bc(part, bc);
+  }
+  else {
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+      INFLOW, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *pressure_, *dpdx_);
+  }
 }
 
 void
 ContinuityEquationSystem::register_symmetry_bc(
   stk::mesh::Part* part,
-  const SymmetryBoundaryConditionOptions& /*bc*/)
+  const SymmetryBoundaryConditionOptions& bc)
 {
   // No mass flow; gradient closure with the pressure itself.
-  gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
-    SYMMETRY, part, realm_.coordinates(), realm_.dual_nodal_volume(),
-    *pressure_, *dpdx_);
+  if (pngEqs_) {
+    pngEqs_->register_symmetry_bc(part, bc);
+  }
+  else {
+    gradDriver_->add_algorithm<ComputeNodalGradScalarScsBoundaryAlg>(
+      SYMMETRY, part, realm_.coordinates(), realm_.dual_nodal_volume(),
+      *pressure_, *dpdx_);
+  }
 }
 
 void
 ContinuityEquationSystem::compute_projected_nodal_gradient()
 {
   Kokkos::Timer timer;
-  gradDriver_->execute();
-  Kokkos::fence();
-  timeMisc_ += timer.seconds();
+  if (pngEqs_) {
+    // Linear in dpdx, so one solve.
+    pngEqs_->assemble_and_solve(0);
+    Kokkos::fence();
+    pngEqs_->add_time_solve_and_update(timer.seconds());
+  }
+  else {
+    gradDriver_->execute();
+    Kokkos::fence();
+    timeMisc_ += timer.seconds();
+  }
+}
+
+void
+ContinuityEquationSystem::dump_timers(std::ostream& log) const
+{
+  EquationSystem::dump_timers(log);
+  if (pngEqs_) {
+    pngEqs_->dump_timers(log);
+  }
 }
 
 } // namespace mare

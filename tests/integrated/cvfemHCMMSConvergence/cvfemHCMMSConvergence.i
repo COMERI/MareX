@@ -54,6 +54,7 @@ realms:
 
     solution_options:
       name: myOptions
+      temperature_penalty_factor: 2.0
 
       options:
 
