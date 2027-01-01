@@ -12,6 +12,7 @@
 
 #include <stk_mesh/base/Field.hpp>
 
+#include <iosfwd>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,12 +21,15 @@
 // terms come from pde_contributions for pressure; open boundaries carry a
 // specified pressure (pressure_bc), inflows the mass flow of a specified
 // velocity (velocity_bc_mass), symmetry planes no mass flow. The projected
-// nodal pressure gradient dpdx is computed on request by the low-Mach system.
+// nodal pressure gradient dpdx is computed on request by the low-Mach system,
+// with the lumped mass or, if consistent_mass_matrix_png is on, a linear solve.
 // The linear solver is MueLu.
 
 namespace mare{
 
 class ComputeNodalGradScalarDriver;
+
+class ProjectedNodalGradientEquationSystem;
 
 class ContinuityEquationSystem : public EquationSystem
 {
@@ -45,6 +49,8 @@ public:
     stk::mesh::Part& part,
     const OpenBoundaryConditionOptions& bc) override;
 
+  void initialize_linear_system() override;
+
   void register_interior_algorithm(stk::mesh::Part* part) override;
 
   void register_wall_bc(
@@ -63,7 +69,11 @@ public:
     stk::mesh::Part* part,
     const SymmetryBoundaryConditionOptions& bc) override;
 
-  // dpdx from the SCS interior and boundary algorithms; timed as misc.
+  void initialize_connectivity() override;
+
+  void dump_timers(std::ostream& log) const override;
+
+  // dpdx at the current pressure, with the lumped or consistent mass.
   void compute_projected_nodal_gradient();
 
   stk::mesh::Field<double>& pressure() { return *pressure_; }
@@ -74,7 +84,11 @@ public:
 
 private:
 
+  // Lumped dpdx; unused with the consistent mass.
   std::unique_ptr<ComputeNodalGradScalarDriver> gradDriver_;
+
+  // Consistent-mass dpdx; null with the lumped mass.
+  std::unique_ptr<ProjectedNodalGradientEquationSystem> pngEqs_;
 
   // Interior terms of the continuity equation.
   std::vector<std::string> terms_;

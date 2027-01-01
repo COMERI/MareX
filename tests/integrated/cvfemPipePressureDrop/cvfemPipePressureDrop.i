@@ -67,6 +67,7 @@ realms:
 
     solution_options:
       name: myOptions
+      open_penalty_factor: 2.0
 
       options:
 

@@ -6,7 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "advection/AssembleMomentumAdvectionScsOpenAlg.h"
-#include "physics_helper/OpenPressureBip.h"
+#include "physics_helper/OpenMassFluxBip.h"
 
 #include "linear_system/LinearSystem.h"
 #include "simulation/TimeState.h"
@@ -201,34 +201,23 @@ void assemble_open_momentum_advection(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // rho, u, lagged u, lagged rho u, specified u, lagged G p, p and p_bc at
-        // the ip; dp/dx from the element.
+        // Open mass flux, the same as continuity's: lagged velocity and G p.
+        double massFlux[nDim];
+        open_mass_flux_bip<FaceElement, Element>(
+          ip, faceOrdinal, shapeFcn, dndx, areaVec, tau, penaltyFactor,
+          faceDensity, faceVelocityLagged, faceGjpLagged, nodalPressure,
+          facePressureBc, faceTotalPressureFactor, massFlux);
+
+        // rho, u and specified u at the ip.
         double rhoBip = 0.0;
-        double pBip = 0.0;
-        double pBcBip = 0.0;
-        double totalPressureFactorBip = 0.0;
         double uBip[nDim] = {};
-        double uLaggedBip[nDim] = {};
         double uSpecBip[nDim] = {};
-        double massFlux[nDim] = {};
         for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
           const double r = shapeFcn(ip, faceNode);
-          const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
           rhoBip += r * faceDensity[faceNode];
-          pBip += r * nodalPressure[node];
-          pBcBip += r * facePressureBc[faceNode];
-          totalPressureFactorBip += r * faceTotalPressureFactor[faceNode];
           for (int j = 0; j < nDim; ++j) {
             uBip[j] += r * faceVelocity[faceNode * nDim + j];
-            uLaggedBip[j] += r * faceVelocityLagged[faceNode * nDim + j];
             uSpecBip[j] += r * faceVelocityBc[faceNode * nDim + j];
-            massFlux[j] += r * (faceDensity[faceNode] * faceVelocityLagged[faceNode * nDim + j]
-              + tau * faceGjpLagged[faceNode * nDim + j]);
-          }
-        }
-        for (int node = 0; node < nodesPerElement; ++node) {
-          for (int j = 0; j < nDim; ++j) {
-            massFlux[j] -= tau * dndx(ip, node, j) * nodalPressure[node];
           }
         }
 
@@ -237,43 +226,22 @@ void assemble_open_momentum_advection(
           const int nearestNode =
             Element::template face_ip_node<FaceElement>(faceOrdinal, ip, s);
 
-          // Signed area magnitude of this interface, its outward area and
-          // the outward unit normal.
+          // Signed area magnitude of this interface and the outward unit normal.
           const double sign = FaceElement::area_sign(ip, s);
           double aMag = 0.0;
-          double area[nDim];
-          double outwardArea[nDim];
           for (int dim = 0; dim < nDim; ++dim) {
-            area[dim] = areaVec(ip, s, dim);
-            outwardArea[dim] = sign * area[dim];
-            aMag += area[dim] * area[dim];
+            aMag += areaVec(ip, s, dim) * areaVec(ip, s, dim);
           }
           aMag = Kokkos::sqrt(aMag) * sign;
 
           double normal[nDim];
           for (int dim = 0; dim < nDim; ++dim) {
-            normal[dim] = area[dim] / aMag;
+            normal[dim] = areaVec(ip, s, dim) / aMag;
           }
 
-          // 1/L = sum_faceNodes dN/dx_j A_j / |A|
-          double inverseLength = 0.0;
-          for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-            const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-            for (int dim = 0; dim < nDim; ++dim) {
-              inverseLength += dndx(ip, node, dim) * area[dim];
-            }
-          }
-          inverseLength /= aMag;
-
-          // Open pressure: static, or total where the flow enters if requested.
-          const double pOpenBip = open_pressure_bip<nDim>(
-            pBcBip, totalPressureFactorBip, rhoBip, uLaggedBip, outwardArea);
-
-          // Open mass flow, with the pressure penalty of continuity.
-          double mdot =
-            tau * penaltyFactor * inverseLength * aMag * (pBip - pOpenBip);
+          double mdot = 0.0;
           for (int j = 0; j < nDim; ++j) {
-            mdot += massFlux[j] * area[j];
+            mdot += massFlux[j] * areaVec(ip, s, j);
           }
 
           const bool leaving = sign * mdot > 0.0;
