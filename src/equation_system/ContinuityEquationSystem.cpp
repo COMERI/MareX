@@ -133,6 +133,15 @@ ContinuityEquationSystem::initialize_connectivity()
 }
 
 void
+ContinuityEquationSystem::pre_timestep_work(const double time)
+{
+  EquationSystem::pre_timestep_work(time);
+  if (pngEqs_) {
+    pngEqs_->pre_timestep_work(time);
+  }
+}
+
+void
 ContinuityEquationSystem::register_wall_bc_fields(
   stk::mesh::Part& /*part*/,
   const WallBoundaryConditionOptions& /*bc*/)
@@ -285,7 +294,7 @@ ContinuityEquationSystem::compute_projected_nodal_gradient()
   Kokkos::Timer timer;
   if (pngEqs_) {
     // Linear in dpdx, so one solve.
-    pngEqs_->assemble_and_solve(0);
+    pngEqs_->assemble_and_solve();
     Kokkos::fence();
     pngEqs_->add_time_solve_and_update(timer.seconds());
   }

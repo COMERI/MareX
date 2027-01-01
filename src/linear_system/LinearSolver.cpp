@@ -15,6 +15,7 @@
 
 #include <MueLu_CreateTpetraPreconditioner.hpp>
 
+#include <Teuchos_Array.hpp>
 #include <Teuchos_ParameterList.hpp>
 
 #include <algorithm>
@@ -132,6 +133,11 @@ LinearSolver::solve(
   const Belos::ReturnType result = solver->solve();
 
   numIterations = solver->getNumIters();
+
+  // The solver's residual is relative to the initial residual, b for x = 0.
+  Teuchos::Array<double> rhsNorm(1);
+  rhs->norm2(rhsNorm());
+  linearResidual_ = solver->achievedTol() * rhsNorm[0];
 
   return result == Belos::Converged;
 }

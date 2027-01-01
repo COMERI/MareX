@@ -76,8 +76,9 @@ public:
   // Post processing (solution norms) after a step.
   void post_process(const int step, const double time);
 
-  // Output if the step is a multiple of the output frequency.
-  void output(const int step, const double time);
+  // Output if the step is a multiple of the output frequency, or the run ends
+  // at steady state.
+  void output(const int step, const double time, const bool steady);
 
   const std::string& name() const { return options_.name; }
 

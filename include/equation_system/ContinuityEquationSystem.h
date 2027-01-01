@@ -71,6 +71,8 @@ public:
 
   void initialize_connectivity() override;
 
+  void pre_timestep_work(const double time) override;
+
   void dump_timers(std::ostream& log) const override;
 
   // dpdx at the current pressure, with the lumped or consistent mass.

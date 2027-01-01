@@ -395,7 +395,15 @@ Realm::pre_timestep_work(const double time)
 void
 Realm::advance()
 {
-  for (int k = 0; k < options_.nonlinearIterations; ++k) {
+  std::ostream& log = MareXEnv::self().marexOutputP0();
+  log << options_.name << "::advance_time_step()\n"
+      << "NLI    Name           Linear Iter      Linear Res     NLinear Res    Scaled NLR\n"
+      << "---    ----           -----------      ----------     -----------    ----------"
+      << std::endl;
+
+  for (int k = 0; k < options_.maxIterations; ++k) {
+    log << k + 1 << "/" << options_.maxIterations
+        << "    Equation System Iteration" << std::endl;
     for (auto& system : systems_) {
       Kokkos::Timer timer;
       system->solve_and_update();
@@ -464,10 +472,10 @@ Realm::post_process(const int step, const double time)
 }
 
 void
-Realm::output(const int step, const double time)
+Realm::output(const int step, const double time, const bool steady)
 {
   if (!options_.output.fileName.empty()
-      && step % options_.output.frequency == 0) {
+      && (steady || step % options_.output.frequency == 0)) {
     mesh_->write_output(time);
   }
 }

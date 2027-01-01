@@ -32,7 +32,9 @@ TimeIntegrator::run()
   const int firstStep = options_.startStepCount + 1;
   const int lastStep = options_.startStepCount + options_.numSteps;
 
-  for (int step = firstStep; step <= lastStep; ++step) {
+  bool steady = false;
+
+  for (int step = firstStep; step <= lastStep && !steady; ++step) {
 
     // The Courant number of the current velocity sets the time step.
     if (options_.adaptive) {
@@ -64,9 +66,14 @@ TimeIntegrator::run()
     log << "Mean System Norm: " << std::setprecision(16) << meanNorm << " "
         << step << " " << time << std::endl;
 
+    steady = meanNorm < options_.steadyStateNonlinearResidual;
+    if (steady) {
+      log << "steady state reached at step " << step << std::endl;
+    }
+
     for (Realm* realm : realms_) {
       realm->post_process(step, time);
-      realm->output(step, time);
+      realm->output(step, time, steady);
       realm->update_states();
     }
   }

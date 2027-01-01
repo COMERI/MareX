@@ -99,6 +99,9 @@ private:
   // step; their global min and max to the log.
   void compute_courant_reynolds();
 
+  // True until the first solve of the run.
+  bool isInit_ = true;
+
   std::unique_ptr<MomentumEquationSystem> momentum_;
 
   std::unique_ptr<ContinuityEquationSystem> continuity_;

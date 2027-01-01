@@ -8,6 +8,7 @@
 #include "user_function/NodalUserFunction.h"
 
 #include "user_function/SteadyThermal3dFunction.h"
+#include "user_function/PoiseuilleChannelFunction.h"
 #include "user_function/PoiseuillePipeFunction.h"
 
 #include <Kokkos_Core.hpp>
@@ -87,6 +88,9 @@ void with_user_function(
   }
   else if (dofName == "velocity" && functionName == "poiseuille_pipe") {
     action(PoiseuillePipeVelocity{});
+  }
+  else if (dofName == "velocity" && functionName == "poiseuille_channel") {
+    action(PoiseuilleChannelVelocity{});
   }
   else if (dofName == "pressure" && functionName == "poiseuille_pipe") {
     action(PoiseuillePipePressure{});
