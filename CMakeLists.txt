@@ -382,7 +382,7 @@ add_mare_regression_test(cvfemDuctInflowTet4 4 1.0e-10)
 add_mare_regression_test(cvfemDuctInflowTet10 4 1.0e-10)
 
 # the same at 100 times the Reynolds number, with the nonlinear stabilization
-# operator, 20 steps
+# operator, 15 steps
 add_mare_regression_test(cvfemDuctInflowHighReTet10 4 1.0e-10)
 
 # low-Mach pipe, uniform inflow to an open boundary, to steady state (100
