@@ -3764,8 +3764,10 @@ rank count.  They are the tests of the symmetry condition and of Tet10 flow.
 Both Tet10 ducts use the consistent-mass $G p$ (Jacobi, \texttt{keep}) and
 \texttt{time\_advection\_diffusion}, since Tet10 has no lumped mass.
 \texttt{cvfemDuctInflowHighReTet10} has a hundredth of the viscosity
-($Re_\tau = 55$) and runs 20 steps with the default penalty factors;
-without the NSO term it fails within 15.
+($Re_\tau = 55$) and runs 15 steps with the default penalty factors;
+without the NSO term it fails within them.  It stops there because this flow
+amplifies round-off: from step 15 to 20 the difference between two machines
+grows from $2\times10^{-13}$ to $2\times10^{-10}$.
 The heat-conduction gold files serve both rank counts.  To accept a new result, copy
 \texttt{<name>.norm} over the gold file.  Accuracy against the exact
 solution is the unit test's job: the regression input's linear tolerance
