@@ -318,7 +318,9 @@ function(add_mare_regression_test name np tolerance)
         WORKING_DIRECTORY ${test_dir}
     )
 
-    set_tests_properties(${name}_np${np} PROPERTIES PROCESSORS ${np})
+    # The log and norms are submitted to CDash.
+    set_tests_properties(${name}_np${np} PROPERTIES PROCESSORS ${np}
+        ATTACHED_FILES "${test_dir}/${name}_np${np}.log;${test_dir}/${name}_np${np}.norm")
 
 endfunction()
 
@@ -353,7 +355,17 @@ function(add_mare_convergence_test name template np tolerance min_order)
         WORKING_DIRECTORY ${test_dir}
     )
 
-    set_tests_properties(${name}_np${np} PROPERTIES PROCESSORS ${np})
+    # The logs, one per mesh, and norms are submitted to CDash.
+    list(LENGTH ARGN num_meshes)
+    if(num_meshes EQUAL 1)
+        set(logs ${test_dir}/${name}.log)
+    else()
+        foreach(k RANGE 1 ${num_meshes})
+            list(APPEND logs ${test_dir}/${name}_${k}.log)
+        endforeach()
+    endif()
+    set_tests_properties(${name}_np${np} PROPERTIES PROCESSORS ${np}
+        ATTACHED_FILES "${logs};${test_dir}/${name}.norms")
 
 endfunction()
 
