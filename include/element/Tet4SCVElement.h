@@ -293,14 +293,14 @@ struct Tet4SCVElement
     const int ip,
     const int dim)
   {
-    const double seventeen96ths = 17.0 / 96.0;
-    const double fourfive96ths  = 45.0 / 96.0;
+    const double twentyThree144ths = 23.0 / 144.0;
+    const double twentyFive48ths   = 25.0 / 48.0;
 
     const double intgLoc[numScvIp][spatialDim] = {
-      {seventeen96ths, seventeen96ths, seventeen96ths},  // vol 1
-      {fourfive96ths,  seventeen96ths, seventeen96ths},  // vol 2
-      {seventeen96ths, fourfive96ths,  seventeen96ths},  // vol 3
-      {seventeen96ths, seventeen96ths, fourfive96ths}};  // vol 4
+      {twentyThree144ths, twentyThree144ths, twentyThree144ths},  // vol 1
+      {twentyFive48ths,   twentyThree144ths, twentyThree144ths},  // vol 2
+      {twentyThree144ths, twentyFive48ths,   twentyThree144ths},  // vol 3
+      {twentyThree144ths, twentyThree144ths, twentyFive48ths}};  // vol 4
 
     return intgLoc[ip][dim];
   }

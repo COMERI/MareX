@@ -287,8 +287,7 @@ using SupportedFaceElements =
 The dispatch expands them, and host queries search them: field sizes
 that depend on the element class come from the class, not the node count.
 \texttt{num\_face\_integration\_points(topo)} returns
-\texttt{Traits::Scs::numScsIp} of a supported face (Mare-Nalu:
-\texttt{get\_surface\_master\_element(topo)->numIntPoints\_}) and throws
+\texttt{Traits::Scs::numScsIp} of a supported face and throws
 otherwise, so an unsupported face fails when a face-rank field sized by it
 is registered, before the mesh is populated.  No field uses it at present
 (the specified wall temperature is nodal, Section~\ref{sec:bc}).
@@ -389,10 +388,17 @@ the SCV integration points;
 integration point \texttt{ip} (for Tet4 \texttt{numIpVolumes} $=1$ and it
 is the node that owns \texttt{ip});
 \item \texttt{shape\_fcn(shapeFcn)} and \texttt{ip\_location(ip, dim)}:
-shape functions at the reference SCV points; and
+shape functions at the reference SCV points, the centroids of the four
+sub-volumes; and
 \item the view types \texttt{CoordinatesView}, \texttt{DndxView},
 \texttt{ScvVolumeView} and \texttt{ShapeFcnView}.
 \end{itemize}
+
+The shape function of a node at the centroid of its own sub-volume is
+$25/48$, and $23/144$ at each of the other three.  One point at the
+centroid integrates a linear function exactly, so the consistent mass
+matrix of a Tet4 is exact.  The SCS and Tri3 face points are the centroids
+of their sub-faces for the same reason.
 
 All operations are \texttt{KOKKOS\_FUNCTION}s, with tables held in local
 arrays so that they are callable on the device.  Algorithms contain no
@@ -436,8 +442,8 @@ Jacobian and its inverse at an arbitrary point;
 function gradients at every face integration point;
 \item \texttt{face\_dndx\_scratch\_size<F>()}, \texttt{node\_location}.
 \end{itemize}
-Face nodes are assumed to be in element side order (permutation 0), as
-Mare-Nalu assumes; this was verified on the test mesh.
+Face nodes are assumed to be in element side order (permutation 0);
+this was verified on the test mesh.
 
 \section{Quadratic Elements and Shared Points}\label{sec:quadratic}
 
@@ -1114,8 +1120,7 @@ global id, first;
 \texttt{globally\_shared\_part()} \texttt{\& !locally\_owned\_part()}.
 \end{itemize}
 Ghosted (aura) nodes get no rows.  The row status of a node follows from
-these two selectors alone; Mare-Nalu's \texttt{getDofStatus} is
-deliberately not ported.  Periodic and non-conformal interfaces will be
+these two selectors alone.  Periodic and non-conformal interfaces will be
 added later by widening the selectors.  The global id of a row is the STK
 node id when \texttt{numDof} is 1.
 
@@ -1197,7 +1202,7 @@ build_face_elem_to_node_graph(parts);  // a face's element nodes, same
 All take the nodes from the buckets, so they do not depend on topology.
 An algorithm needing another stencil (for example a reduced one) calls
 \texttt{add\_connection(rowNode, columnNode)} directly; edge and node
-builders can be added as Mare-Nalu has them.  The \texttt{LinearSystem} keeps a
+builders can be added.  The \texttt{LinearSystem} keeps a
 set of column global ids per row, so repeated declarations are removed.
 \texttt{finalize()} builds the maps, sizes each row of the graph exactly
 (below), inserts the global indices and fills the graph, then builds the
@@ -1228,8 +1233,7 @@ length for every row would also work, but it pads every row to the
 longest one (32 against a mean of 12 on the Tet4 test mesh), worse for
 Tet10 and Hex27 where corner and mid-edge nodes have very different
 stencils, and it is paid again at every rebuild when the connectivity
-changes.  Mare-Nalu computes the same exact lengths
-(\texttt{compute\_graph\_row\_lengths}).
+changes.
 
 \subsubsection{Life cycle}
 
@@ -1302,15 +1306,14 @@ takes about 30\% of the time of the first assembly
 device build: Tpetra copies the finished graph to the device once, and
 nothing returns to the host afterwards.
 \item \emph{Changing connectivity.}  Sliding interfaces, overset and
-adaptivity rebuild the system (as \texttt{reinitialize\_linear\_system}
-in Mare-Nalu), so the host cost returns at each change.  The test timer
+adaptivity rebuild the system, so the host cost returns at each change.  The test timer
 is there to measure whether it matters.
 \end{itemize}
 If it does, only the inside of \texttt{finalize()} changes: device
 kernels count, scan and fill each row's columns (sort and unique give the
 exact lengths), and a plain \texttt{CrsGraph} is built from device row
 offsets and column indices, with the owned/shared export handled
-explicitly as in Mare-Nalu.  The algorithms and kernels are unaffected.
+explicitly.  The algorithms and kernels are unaffected.
 
 \subsubsection{Device assembly}
 
@@ -1384,7 +1387,7 @@ void initialize_connectivity() override
 A solver algorithm declares its connections and assembles.  Algorithms
 accumulate only: they never zero or complete the linear system, so their
 order does not matter.  Per-part data (for example a wall temperature) is
-carried in fields, preferably on the face rank, as in Mare-Nalu, so one
+carried in fields, preferably on the face rank, so one
 algorithm with a union of parts serves every part of its kind.
 
 \subsection{SolverAlgDriver and AlgorithmKey}\label{sec:solverdriver}
@@ -1406,16 +1409,15 @@ compile time and used only on the host:
 \begin{itemize}
 \item element block: $\{\text{type}, \text{none}, \text{block topology}\}$;
 \item sideblock: $\{\text{type}, \text{face topology}, \text{element
-topology}\}$, the element topology coming from \texttt{get\_elem\_topo}
-(a port of Mare-Nalu's), which requires every block touching the surface
+topology}\}$, the element topology coming from \texttt{get\_elem\_topo},
+which requires every block touching the surface
 to share one topology;
 \item a surface superset with no single face topology throws: its
 sideblocks must be registered instead.
 \end{itemize}
 One algorithm exists per key, so its parts always share one face:element
-pair (Tri3:Tet4 or Tri6:Tet10; Tri3:Wedge6 and Quad4:Wedge6 when wedges arrive),
-which is what Mare-Nalu achieves by naming its face:element algorithms
-\texttt{\ldots\_<faceTopo>\_<elemTopo>}.  The pair is part of the key for
+pair (Tri3:Tet4 or Tri6:Tet10; Tri3:Wedge6 and Quad4:Wedge6 when wedges arrive).
+The pair is part of the key for
 every surface algorithm, whether or not it uses the element: the driver
 forms the key from the part, before the algorithm chooses its dispatch.
 A face-only algorithm calls \texttt{dispatch\_face()} and sees only the
@@ -1446,7 +1448,7 @@ args...)}; later calls for that key only add the part.
 Because the class is in the key, different algorithm classes registered
 on the same block or sideblock are separate algorithms, each with one
 launch and one \texttt{sum\_into} per entity.  This matches the usual
-split of a transport equation, as in Mare-Nalu: one SCS element algorithm
+split of a transport equation: one SCS element algorithm
 for advection and diffusion, and one SCV element algorithm for the time
 term and sources.
 
@@ -1712,7 +1714,7 @@ Per element: gather
 coordinates, $T$ and $k$; call \texttt{determinant} (area vectors) and
 \texttt{grad\_op} ($\partial N/\partial x$ at the SCS points); then, with
 \texttt{lhs} and \texttt{rhs} zeroed, one loop over the SCS integration
-points, as in Mare-Nalu's \texttt{ScalarDiffElemKernel}, each a call to
+points, each a call to
 the helper \texttt{scalar\_diffusion\_ip} (Section~\ref{sec:fused}):
 \begin{lstlisting}
 il, ir = lrscv(ip);  kIp = sum_ic N(ip,ic) k_ic
@@ -1734,7 +1736,7 @@ $\{\texttt{WALL}, \text{Tri3}, \text{Tet4}\}$, so all such walls share one
 algorithm.  \texttt{execute()} is \texttt{dispatch\_face\_element()},
 which checks the pair, and \texttt{initialize\_connectivity()} is
 \texttt{build\_face\_elem\_to\_node\_graph(partVec\_)}.  The specified
-temperature is the nodal field \texttt{temperature\_bc}, as in Mare-Nalu,
+temperature is the nodal field \texttt{temperature\_bc},
 set per part after the mesh is read, so one algorithm serves walls at
 different temperatures.
 
@@ -1765,7 +1767,6 @@ lhs(n, c)        -= k dndx(ip,c,j) A_j        for all element nodes c
 lhs(n, side(c))  += lambda|A| N_c(ip)         for face nodes c
 rhs[n]           -= q_w
 \end{lstlisting}
-This is Mare-Nalu's \texttt{ScalarFluxPenaltyElemKernel}.
 
 \subsection{Convection: \texttt{AssembleConvectionScsWallAlg}}\label{sec:faceonly}
 
@@ -1801,12 +1802,12 @@ rhs[n]    -= h_c |A| (T - Tinf)
 with \texttt{lhs} sized by the face nodes ($3\times3$ for a Tri3, where the
 weak wall temperature has $4\times4$ for a Tet4).  $h_c$ and $T^{\infty}$
 are the nodal fields \texttt{heat\_transfer\_coefficient} and
-\texttt{reference\_temperature}, as in Mare-Nalu, defined only on the
+\texttt{reference\_temperature}, defined only on the
 convection surfaces, set per part and interpolated to the integration
 points.  Two convection surfaces that meet share the nodes on their common
 edge, so those nodes hold one value of each field, that of the surface set
 last; the same holds for \texttt{temperature\_bc}.  This is accepted: it
-is rare and matches Mare-Nalu.
+is rare.
 
 A specified flux $q_n$ (outward, per unit area), not yet in the code, is
 simpler still: $q_w = q_n|\mathbf{A}|$ does not depend on $T$, so only the
@@ -1870,8 +1871,7 @@ selects it (\texttt{time} is consistent; both throw).
 
 The wall term is the CVFEM counterpart of a Nitsche (interior-penalty)
 boundary condition in its incomplete form: consistency and penalty terms
-but no adjoint term, as in Mare-Nalu's
-\texttt{ScalarFluxPenaltyElemKernel}.  In a Galerkin method the adjoint
+but no adjoint term.  In a Galerkin method the adjoint
 term $-\int_{\Gamma} k\nabla w\cdot\mathbf{n}\,(T - T_w)\,dA$ restores
 symmetry.  The CVFEM test function is the indicator of the control
 volume, so its gradient is a Dirac delta on the control-volume boundary
@@ -2731,7 +2731,7 @@ profile develops downstream, giving $\partial p/\partial z = -174$ and a
 centreline velocity of 4.39.  The momentum budget closes (friction 34.8
 plus an entrance loss of about $2.25\cdot\frac{1}{2}\rho\bar u^2 \approx
 5.4$ against the applied 40), so the solution is right for that boundary
-condition; static pressure is the default, as in Mare-Nalu.
+condition; static pressure is the default.
 \item \emph{Mare-Nalu.}  The two codes' pipe cases use different meshes:
 Mare-Nalu's wall is faceted, MareX's is snapped onto the cylinder, so the
 reference norms here are MareX's own.  At a target Courant number of 2 the
@@ -2801,7 +2801,7 @@ mpirun -np 6 mare -i cvfemHC.i -o cvfemHC.log
 \texttt{-i} is required (without it rank 0 prints the usage and the run
 exits with status 1); \texttt{-o} names the log, which otherwise is the
 input name with its extension replaced by \texttt{.log}
-(\texttt{cvfemHC.i} logs to \texttt{cvfemHC.log}), as in Mare-Nalu.
+(\texttt{cvfemHC.i} logs to \texttt{cvfemHC.log}).
 \texttt{main} initializes MPI
 (\texttt{stk::parallel\_machine\_init}) and Kokkos, then, inside one
 \texttt{try} block: initializes \texttt{MareXEnv}, parses the input, prints
@@ -2814,10 +2814,10 @@ waiting in a collective.  Kokkos and MPI are finalized last.
 
 \subsection{Classes}
 
-The classes follow Mare-Nalu, kept small:
+The classes are kept small:
 \begin{lstlisting}
 main            -i input, -o log; MareXEnv; parse; Simulation
-MareXEnv        communicator and rank-0 log (Mare-Nalu: NaluEnv)
+MareXEnv        communicator and rank-0 log
 InputOptions    plain structs and the strict YAML parser
 Simulation      realms and the time integrator
 TimeIntegrator  owns the time step: advance realms, output, update states
@@ -2856,9 +2856,9 @@ host read.
 
 \subsection{Environment and log}
 
-\texttt{MareXEnv::self()} is a process-wide singleton, as Mare-Nalu's
-\texttt{NaluEnv}, initialized once after MPI with the communicator and the
-log file name.  As in Mare-Nalu's \texttt{set\_log\_file\_stream}, the log
+\texttt{MareXEnv::self()} is a process-wide singleton,
+initialized once after MPI with the communicator and the
+log file name.  The log
 is \texttt{std::cout} itself: \texttt{initialize} points
 \texttt{std::cout} at the log file on rank 0 (opened by rank 0 only;
 failure to open it throws) and at no buffer on every other rank, where
@@ -2869,15 +2869,15 @@ returns \texttt{std::cout}.  The destructor restores \texttt{std::cout}'s
 own buffer before the file closes.  \texttt{std::cerr} is not redirected:
 the error path of \texttt{main} writes to it, and so does Ioss for its
 informational messages (\texttt{Ioss::Utils} writes to \texttt{std::cerr}
-by default, e.g.\ the RCB decomposition line), as in Mare-Nalu.  A
-per-rank log (Mare-Nalu's \texttt{-p}) is not provided.
+by default, e.g.\ the RCB decomposition line).  A
+per-rank log is not provided.
 
 \section{Input}\label{sec:input}
 
 \subsection{Parsing}
 
-The input is YAML in Mare-Nalu's syntax, read with yaml-cpp (0.9.0,
-located with \texttt{-DYAML\_DIR} as for Mare-Nalu and included as a
+The input is YAML, read with yaml-cpp (0.9.0,
+located with \texttt{-DYAML\_DIR} and included as a
 system header so that its own warnings do not fail \texttt{-Werror}).
 \texttt{parse\_input\_file(name)} reads a file (a read error throws);
 \texttt{parse\_input\_string(text)} parses text, for the unit test.  Both
@@ -3094,7 +3094,7 @@ the \texttt{time\_step\_change\_factor}, the largest change per step.  With no
 flow $\Delta t$ is kept, so a start from rest takes the input step first.  A
 step can end above the target when the flow accelerates within it.  The scheme is backward Euler.  Not yet
 implemented: the time-level coefficients in \texttt{TimeState} and BDF2 (\texttt{second\_order\_accuracy: yes}, three
-states), as in Mare-Nalu.  Restart is not supported;
+states).  Restart is not supported;
 \texttt{time\_step\_count} only offsets the step numbers.
 
 \section{Realm}\label{sec:realm}
@@ -3115,8 +3115,8 @@ between realms.
 \subsection{Parts}
 
 \begin{itemize}
-\item \emph{Interior parts} are the \texttt{material\_properties} targets,
-as in Mare-Nalu; there must be at least one.  Every interior field and
+\item \emph{Interior parts} are the \texttt{material\_properties} targets;
+there must be at least one.  Every interior field and
 every interior algorithm lives on them.
 \item \emph{Wall parts} are the sideblocks of the boundary-condition
 targets: for each target surface, its subsets, which Ioss creates on
@@ -3136,7 +3136,7 @@ An unknown part name throws, naming the realm.
 \subsection{Set-up order}
 
 \texttt{setup()} and \texttt{initialize()} are lists of calls, one method
-per task, as in Mare-Nalu; each loops over all equation systems:
+per task; each loops over all equation systems:
 \begin{lstlisting}
 setup()                       before populate: metadata only
   create_mesh                 read metadata (RCB)
@@ -3234,8 +3234,7 @@ Nodal and element fields are written; \texttt{temperature\_bc} and
 
 \subsection{The base class}
 
-An \texttt{EquationSystem} is one set of equations with one linear system,
-as in Mare-Nalu.  The base owns what every system needs:
+An \texttt{EquationSystem} is one set of equations with one linear system.  The base owns what every system needs:
 \begin{center}
 \begin{tabular}{ll}
 \toprule
@@ -3332,7 +3331,7 @@ right-hand side is the true residual (Section~\ref{sec:linsys}), an
 inexact linear solve slows convergence but does not change the converged
 answer.
 
-The log has the layout of Mare-Nalu's: a heading per step, the outer
+The log has a heading per step, the outer
 iteration, the system's own iteration, and one line per assembly and solve
 with the linear iterations, the linear residual, $|R|$ and $|R|/|R_1|$.
 The names below are examples; the consistent-mass $G p$ has its own line,
@@ -3352,7 +3351,7 @@ repeating it.
 
 \subsection{Coupled systems}
 
-Systems are segregated, as in Mare-Nalu: one linear system per system,
+Systems are segregated: one linear system per system,
 coupled by the realm's outer iterations.  A coupled set is a container of
 such systems, each with its own linear system, driver and unknown:
 \texttt{LowMachEquationSystem} holds momentum and continuity, and will hold
@@ -3484,8 +3483,8 @@ set-up order or the linear system changes.
 \item The parser takes the kind from the entry's first key
 (\texttt{wall\_}, \texttt{open\_}, \texttt{inflow\_} or
 \texttt{symmetry\_boundary\_condition})
-and the heat wall type from the keys of \texttt{wall\_user\_data}, as
-Mare-Nalu does; the value of the first key is only a name.
+and the heat wall type from the keys of \texttt{wall\_user\_data};
+the value of the first key is only a name.
 \item The realm resolves each target into its sideblocks
 (\texttt{setup\_parts}).
 \item Before populate, each system declares the fields of the type on the
@@ -3549,7 +3548,7 @@ sideblock of its type, so the data that differs between walls lives in
 fields, set per part by boundary data after populate; a field has one
 initial value, not one per part.  Boundary data
 is nodal (\texttt{temperature\_bc}, \texttt{heat\_transfer\_coefficient},
-\texttt{reference\_temperature}, as in Mare-Nalu) and interpolated to the
+\texttt{reference\_temperature}) and interpolated to the
 face integration points inside the algorithm.  A nodal field is shared by
 two surfaces that meet on an edge, and holds the value set last; this is
 rare and accepted.  Nodal boundary data also lets the equation system
@@ -3729,7 +3728,7 @@ Mean System Norm: <norm> <step> <time>
 the mean over the realm's equation systems of the first nonlinear (RMS)
 residual norm of the step.  \texttt{tests/integrated/pass\_fail.sh} runs
 \texttt{mare}, extracts the norms into \texttt{<name>.norm}, and compares
-every step with the gold file to an absolute tolerance, as in Mare-Nalu;
+every step with the gold file to an absolute tolerance;
 a missing step, a difference above the tolerance or a non-zero exit fails.
 A relative tolerance fails late in the run, where the norm is near
 $10^{-7}$ and rank counts differ by $3\times10^{-7}$ relative
@@ -3789,7 +3788,7 @@ tests and one mesh: \texttt{add\_mare\_convergence\_test} with a minimum order
 of 0 (there is no pair to take an order from), on 1 and 2 ranks against one
 \texttt{<name>.norms.gold}, relative $10^{-8}$.  Each run's input, log, norm
 file and output take the test's name.  All use \texttt{LowMachEOM}, two
-nonlinear iterations per step and Mare-Nalu's solvers for this case: momentum
+nonlinear iterations per step and the same solvers: momentum
 GMRES with symmetric Gauss--Seidel (\texttt{reuse}: with advection the matrix
 changes with the mass flow every step), continuity GMRES with MueLu
 (\texttt{keep}: the matrix is constant), tolerance $10^{-5}$.
@@ -3890,9 +3889,9 @@ Nodal errors and orders (order against the previous mesh in parentheses):
 \toprule
 Mesh & nodes & $L_\infty$ & $L_1$ & $L_2$ \\
 \midrule
-Tet4, $N=8$   & 729     & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
-Tet4, $N=16$  & 4913    & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
-Tet4, $N=32$  & 35937   & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
+Tet4, $N=8$   & 729     & $6.18\times10^{-2}$ & $3.28\times10^{-2}$ & $3.37\times10^{-2}$ \\
+Tet4, $N=16$  & 4913    & $2.02\times10^{-2}$ (1.62) & $8.48\times10^{-3}$ (1.95) & $8.67\times10^{-3}$ (1.96) \\
+Tet4, $N=32$  & 35937   & $5.45\times10^{-3}$ (1.89) & $2.13\times10^{-3}$ (2.00) & $2.17\times10^{-3}$ (2.00) \\
 Tet10, $N=8$  & 4913    & $2.22\times10^{-3}$ & $5.39\times10^{-4}$ & $6.33\times10^{-4}$ \\
 Tet10, $N=16$ & 35937   & $2.70\times10^{-4}$ (3.04) & $4.00\times10^{-5}$ (3.75) & $4.93\times10^{-5}$ (3.68) \\
 Tet10, $N=32$ & 274625  & $3.56\times10^{-5}$ (2.93) & $3.09\times10^{-6}$ (3.70) & $4.11\times10^{-6}$ (3.58) \\
@@ -3938,7 +3937,7 @@ Tet10 series.}
 \end{figure}
 
 \paragraph{Wall penalty factor.}  The series above sets
-\texttt{temperature\_penalty\_factor} to 2, Mare-Nalu's value.  The factor does
+\texttt{temperature\_penalty\_factor} to 2, to match the runs of the comparison below.  The factor does
 not change the order; a larger one lowers the error until the interior error
 dominates.  $L_2$ on the finest mesh and order on the finest pair:
 \begin{center}
@@ -3947,11 +3946,11 @@ dominates.  $L_2$ on the finest mesh and order on the finest pair:
 \toprule
 Factor & \multicolumn{2}{c}{Tet4} & \multicolumn{2}{c}{Tet10} \\
 \midrule
-1 & $4.59\times10^{-3}$ & 1.98 & $5.64\times10^{-6}$ & 3.73 \\
-2 & $2.21\times10^{-3}$ & 2.00 & $4.11\times10^{-6}$ & 3.58 \\
-4 & $1.03\times10^{-3}$ & 2.02 & $3.48\times10^{-6}$ & 3.47 \\
-8 & $4.75\times10^{-4}$ & 2.05 & $3.20\times10^{-6}$ & 3.40 \\
-16 & $2.79\times10^{-4}$ & 2.03 & $3.07\times10^{-6}$ & 3.38 \\
+1 & $4.54\times10^{-3}$ & 1.98 & $5.64\times10^{-6}$ & 3.73 \\
+2 & $2.17\times10^{-3}$ & 2.00 & $4.11\times10^{-6}$ & 3.58 \\
+4 & $9.98\times10^{-4}$ & 2.02 & $3.48\times10^{-6}$ & 3.47 \\
+8 & $4.68\times10^{-4}$ & 2.05 & $3.20\times10^{-6}$ & 3.40 \\
+16 & $3.22\times10^{-4}$ & 2.01 & $3.07\times10^{-6}$ & 3.38 \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -3963,7 +3962,10 @@ has no run without a time term, so it marches to the steady state with
 backward Euler and a large time step; the final norms are the steady ones.
 Tet4 uses Mare-Nalu's CVFEM heat conduction (\texttt{ScalarDiffElemKernel},
 the SCV source kernel and the weak penalty wall
-\texttt{ScalarFluxPenaltyElemKernel}), the discretization MareX ports.
+\texttt{ScalarFluxPenaltyElemKernel}), the discretization MareX ports; only
+the SCV point differs.  Mare-Nalu places it at the average of the
+sub-volume's eight corners (shape functions $45/96$ and $17/96$), MareX at
+the centroid ($25/48$ and $23/144$).
 Mare-Nalu has no Tet10 CVFEM scheme; its Tet10 is a Galerkin finite-element
 (FEM) implementation: the \texttt{MixtureFractionFEM} system with unit
 diffusivity, consistent FEM mass, FEM diffusion, a Galerkin source kernel
@@ -3977,9 +3979,9 @@ against the previous mesh in parentheses):
 \toprule
 Code & Mesh & nodes & $L_\infty$ & $L_1$ & $L_2$ \\
 \midrule
-MareX CVFEM & Tet4, $N=8$   & 729    & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
-            & Tet4, $N=16$  & 4913   & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
-            & Tet4, $N=32$  & 35937  & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
+MareX CVFEM & Tet4, $N=8$   & 729    & $6.18\times10^{-2}$ & $3.28\times10^{-2}$ & $3.37\times10^{-2}$ \\
+            & Tet4, $N=16$  & 4913   & $2.02\times10^{-2}$ (1.62) & $8.48\times10^{-3}$ (1.95) & $8.67\times10^{-3}$ (1.96) \\
+            & Tet4, $N=32$  & 35937  & $5.45\times10^{-3}$ (1.89) & $2.13\times10^{-3}$ (2.00) & $2.17\times10^{-3}$ (2.00) \\
 Mare-Nalu CVFEM & Tet4, $N=8$   & 729    & $6.18\times10^{-2}$ & $3.34\times10^{-2}$ & $3.41\times10^{-2}$ \\
             & Tet4, $N=16$  & 4913   & $2.01\times10^{-2}$ (1.62) & $8.67\times10^{-3}$ (1.94) & $8.83\times10^{-3}$ (1.95) \\
             & Tet4, $N=32$  & 35937  & $5.44\times10^{-3}$ (1.88) & $2.18\times10^{-3}$ (1.99) & $2.21\times10^{-3}$ (2.00) \\
@@ -3993,9 +3995,11 @@ Mare-Nalu FEM & Tet10, $N=8$  & 4913   & $3.04\times10^{-3}$ & $5.54\times10^{-4
 \bottomrule
 \end{tabular}
 \end{center}
-The Tet4 norms of the two codes agree to a relative $2\times10^{-11}$ or
-better, the linear-solver tolerance: MareX reproduces Mare-Nalu's Tet4
-CVFEM.  The two Tet10 schemes converge at the same orders, but the CVFEM
+With the SCV point of Mare-Nalu, MareX reproduces its Tet4 norms to a
+relative $2\times10^{-11}$, the linear-solver tolerance.  The centroid
+enters this case only through the source term: it lowers $L_1$ and $L_2$ by
+1.3 to 2.4\% and raises $L_\infty$ by at most 0.4\%, at the same order.
+The two Tet10 schemes converge at the same orders, but the CVFEM
 errors are smaller at every level, and the gap widens with refinement: at
 $N=32$ the Mare-Nalu FEM errors are 1.74 ($L_\infty$), 1.19 ($L_1$) and 1.27
 ($L_2$) times the MareX ones.  Both schemes have the same nodes, unknowns
@@ -4013,7 +4017,7 @@ of the matching MareX series, with open symbols).
 \caption{Nodal error norms of \texttt{steady\_3d\_thermal} on the perturbed
 cubes ($N = 8, 16, 32$, 4 ranks): MareX Tet4 CVFEM and Tet10 CVFEM
 (QFVS-2), filled symbols; Mare-Nalu Tet4 CVFEM and Tet10 FEM, open
-symbols.  The Tet4 series coincide.}
+symbols.  The Tet4 series differ only in the SCV point and nearly coincide.}
 \label{fig:convergencemarenalu}
 \end{figure}
 
@@ -4033,9 +4037,9 @@ orders agree to three digits.
 \multicolumn{2}{c}{MueLu} \\
 Mesh & nodes & $L_2$ & its & s & its & s & its & s \\
 \midrule
-Tet4, $N=8$   & 729    & $3.41\times10^{-2}$ & 53  & 0.019 & 28  & 0.019 & 9  & 0.023 \\
-Tet4, $N=16$  & 4913   & $8.83\times10^{-3}$ & 102 & 0.063 & 48  & 0.044 & 13 & 0.045 \\
-Tet4, $N=32$  & 35937  & $2.21\times10^{-3}$ & 199 & 0.74  & 86  & 0.30  & 16 & 0.21 \\
+Tet4, $N=8$   & 729    & $3.37\times10^{-2}$ & 53  & 0.019 & 28  & 0.019 & 9  & 0.023 \\
+Tet4, $N=16$  & 4913   & $8.67\times10^{-3}$ & 102 & 0.063 & 48  & 0.044 & 13 & 0.045 \\
+Tet4, $N=32$  & 35937  & $2.17\times10^{-3}$ & 199 & 0.74  & 86  & 0.30  & 16 & 0.21 \\
 Tet10, $N=8$  & 4913   & $6.33\times10^{-4}$ & 112 & 0.056 & 53  & 0.040 & 16 & 0.048 \\
 Tet10, $N=16$ & 35937  & $4.93\times10^{-5}$ & 226 & 0.67  & 101 & 0.30  & 20 & 0.20 \\
 Tet10, $N=32$ & 274625 & $4.11\times10^{-6}$ & 525 & 10.9  & 202 & 5.6   & 23 & 1.5 \\
@@ -4043,8 +4047,8 @@ Tet10, $N=32$ & 274625 & $4.11\times10^{-6}$ & 525 & 10.9  & 202 & 5.6   & 23 & 
 \end{tabular}
 \end{center}
 At the same node count the two elements cost about the same, and Tet10 is
-14 times more accurate at 4913 nodes and 45 times at 35937.  At the same
-error the gap is wider: Tet10 at $N=8$ is 3.5 times more accurate than
+14 times more accurate at 4913 nodes and 44 times at 35937.  At the same
+error the gap is wider: Tet10 at $N=8$ is 3.4 times more accurate than
 Tet4 at $N=32$ in about a tenth of the time, and matching Tet10 at $N=32$
 with Tet4 would take a mesh spacing about 23 times finer, of order $10^8$
 to $10^9$ nodes.  The run is almost all solve: one assembly is a small
@@ -4154,15 +4158,14 @@ exclusive scan of the owned counts, sent to shared copies once per
 connectivity) would remove the limit on \texttt{coarse: max size}; only
 if a real case needs it.
 \item \textbf{Element coverage.}  Quad4 SCS, Hex8 and Wedge6 SCV/SCS
-element classes (with the shifted gradient option for hexes, as
-\texttt{shiftedGradOp\_} in Mare-Nalu), wall pairs Tri3:Wedge6,
+element classes (with the shifted gradient option for hexes), wall pairs Tri3:Wedge6,
 Quad4:Wedge6 and Quad4:Hex8, and a debug check of the face permutation.
 The SCV \texttt{grad\_op} uses the constant Tet4 gradient; a Hex8 class
 must evaluate it at each SCV point.
 \item \textbf{Time integration.}  The time step is a constant passed to
 \texttt{AssembleHeatCondTimeScvElemAlg} at construction; it should come from
 the time integrator, read at each execution so that it can vary, with BDF2
-as in Mare-Nalu (Section~\ref{sec:time}).  The old state is a device copy;
+(Section~\ref{sec:time}).  The old state is a device copy;
 STK state rotation is the alternative.
 \item \textbf{Variable conductivity.}  With uniform $k$ the heat
 conduction solution does not depend on $k$; a variable-$k$ exact solution
