@@ -59,6 +59,9 @@ public:
     MultiVector& x,
     int& numIterations);
 
+  // The 2-norm of b - A x after the last solve.
+  double linear_residual() const { return linearResidual_; }
+
 private:
 
   // The preconditioner for this solve, built or updated as the options say.
@@ -69,6 +72,8 @@ private:
   Teuchos::RCP<Operator> muelu(LinearSystem& linsys);
 
   const LinearSolverOptions options_;
+
+  double linearResidual_ = 0.0;
 
   Teuchos::RCP<MultiVector> coordinates_;
 

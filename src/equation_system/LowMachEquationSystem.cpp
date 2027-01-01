@@ -173,11 +173,6 @@ LowMachEquationSystem::initialize_connectivity()
 void
 LowMachEquationSystem::initial_work()
 {
-  // The pressure gradient of the initial state and the lagged fields, for the
-  // initial output and the first iteration.
-  continuity_->compute_projected_nodal_gradient();
-  copy_lagged();
-
   compute_courant_reynolds();
 }
 
@@ -195,11 +190,22 @@ LowMachEquationSystem::solve_and_update()
 {
   const double tau = realm_.time_state().timeStep;
 
+  // G p of the initial pressure and the lagged fields, once.
+  if (isInit_) {
+    continuity_->compute_projected_nodal_gradient();
+    copy_lagged();
+    isInit_ = false;
+  }
+
   for (int k = 0; k < options_.maxIterations; ++k) {
+
+    MareXEnv::self().marexOutputP0()
+      << " " << k + 1 << "/" << options_.maxIterations
+      << std::setw(15) << std::right << name() << std::endl;
 
     // Momentum with the mass flow of the lagged velocity and G p.
     Kokkos::Timer timer;
-    const bool momentumSolved = momentum_->assemble_and_solve(k);
+    const bool momentumSolved = momentum_->assemble_and_solve();
     Kokkos::fence();
     momentum_->add_time_solve_and_update(timer.seconds());
 
@@ -208,7 +214,7 @@ LowMachEquationSystem::solve_and_update()
     bool continuitySolved = false;
     if (options_.solveContinuity) {
       timer.reset();
-      continuitySolved = continuity_->assemble_and_solve(k);
+      continuitySolved = continuity_->assemble_and_solve();
       Kokkos::fence();
       continuity_->add_time_solve_and_update(timer.seconds());
     }

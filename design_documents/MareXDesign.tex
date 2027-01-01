@@ -2700,8 +2700,9 @@ functions) or consistent.  \texttt{AssembleMomentumTimeAdvDiffElemAlg}
 
 \subsection{Iteration}
 
-Before the initial output (\texttt{initial\_work}) $G p$ is computed and the
-lagged fields copied.  Each
+The first \texttt{solve\_and\_update} of a run starts by computing $G p$ of
+the initial pressure and copying the lagged fields, so \texttt{dpdx} is zero
+in the initial output.  Each
 nonlinear iteration solves momentum, then continuity, then copies the
 lagged fields, recomputes $G p$ (a linear solve with the consistent mass) and
 projects the velocity,
@@ -2948,8 +2949,10 @@ only), \texttt{automatic\_aura} (\texttt{no} only),
 \texttt{systems}$\ast$ (list) \\
 \texttt{systems} entry & \texttt{HeatConduction:},
 or \texttt{LowMachEOM:} \texttt{name}$\ast$,
-\texttt{max\_iterations} (1), \texttt{convergence\_tolerance}
-($10^{-5}$), \texttt{solve\_continuity} (\texttt{yes}; \texttt{LowMachEOM}
+\texttt{max\_iterations} (1; the system's own iterations, for
+\texttt{LowMachEOM} over momentum and continuity),
+\texttt{convergence\_tolerance} ($10^{-5}$; on the scaled residual,
+Section~\ref{sec:eqsys}), \texttt{solve\_continuity} (\texttt{yes}; \texttt{LowMachEOM}
 only) \\
 \texttt{initial\_conditions} (list) & \texttt{constant}$\ast$ (its name),
 \texttt{target\_name}$\ast$, \texttt{value}$\ast$ (field to a number, or
@@ -2984,7 +2987,8 @@ or \texttt{open\_boundary\_condition}$\ast$ (a name only),
 or \texttt{inflow\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{inflow\_user\_data}$\ast$
 (\texttt{velocity} (three numbers) or \texttt{user\_function\_name}
-(\texttt{velocity: poiseuille\_pipe}), exactly one);
+(\texttt{velocity: poiseuille\_pipe} or \texttt{poiseuille\_channel}),
+exactly one);
 or \texttt{symmetry\_boundary\_condition}$\ast$ (a name only),
 \texttt{target\_name}$\ast$, \texttt{symmetry\_user\_data} (empty) \\
 \texttt{solution\_norm} & \texttt{output\_frequency} (1),
@@ -2992,7 +2996,8 @@ or \texttt{symmetry\_boundary\_condition}$\ast$ (a name only),
 \texttt{precision} (6; \texttt{percision} accepted),
 \texttt{target\_name}$\ast$, \texttt{dof\_user\_function\_pair}$\ast$
 (list of [dof, function]: \texttt{[temperature, steady\_3d\_thermal]},
-\texttt{[velocity, poiseuille\_pipe]}) \\
+\texttt{[velocity, poiseuille\_pipe]},
+\texttt{[velocity, poiseuille\_channel]}) \\
 \texttt{output} & \texttt{output\_data\_base\_name}$\ast$,
 \texttt{output\_frequency} (1), \texttt{output\_node\_set} (\texttt{no}
 only), \texttt{output\_variables}$\ast$ (nodal or element fields) \\
@@ -3151,7 +3156,7 @@ initialize(startTime)         after populate: device work
   setup_bc                    register_wall_bc, register_open_bc
   populate_boundary_data      BoundaryData::execute(startTime) (device)
   initialize_connectivity     graphs, LinearSystem::finalize
-  initial_work                initial-state quantities (G p, Courant, Reynolds)
+  initial_work                initial-state quantities (Courant, Reynolds)
   initialize_post_processing  norm file header; initial exact and error fields
   create_output_mesh          output at the start time
 \end{lstlisting}
@@ -3243,7 +3248,8 @@ Member & Role \\
 \texttt{dofName\_}, \texttt{solution\_}, \texttt{increment\_} & the unknown and
 its increment field \\
 \texttt{numDof\_} & components of the unknown (rows per node) \\
-\texttt{firstResidualNorm\_} & residual norm at the first iteration of the step \\
+\texttt{firstResidualNorm\_} & residual norm at the first solve of the step \\
+\texttt{firstTimeStepSolve\_} & true until that solve; set by \texttt{pre\_timestep\_work} \\
 \texttt{boundaryData\_} & \texttt{BoundaryData} objects (\texttt{add\_boundary\_data}) \\
 timers & \texttt{solve\_and\_update}, assemble, solve, misc \\
 \bottomrule
@@ -3286,27 +3292,37 @@ to its members (Section~\ref{sec:momentum}).
 \texttt{solve\_and\_update()} in the base is the whole nonlinear loop:
 \begin{lstlisting}
 for k < max_iterations:
+  log " k/N name"
+  if !assemble_and_solve(): break
+
+assemble_and_solve():
   driver.execute()                 // zero, assemble, load_complete
   |R| = norm2(rhs)/sqrt(rows)      // RMS over global rows
-  if k == 0: firstResidualNorm = |R|
-  if k > 0 and |R| < convergence_tolerance: break   // no solve
-  x = 0
-  linsolver.solve(linsys, x, its)  // preconditioner kept, reused or rebuilt
-  linsys.copy_tpetra_to_stk(x, increment)
-  solution += increment            // field_axpy<DeviceSpace>
+  if first solve of the step: |R_1| = |R|
+  converged = |R|/|R_1| < convergence_tolerance
+  if !converged:
+    x = 0
+    linsolver.solve(linsys, x, its)  // preconditioner kept, reused or rebuilt
+    linsys.copy_tpetra_to_stk(x, increment)
+    solution += increment            // field_axpy<DeviceSpace>
+  log name, its, linear residual, |R|, |R|/|R_1|
+  return !converged
 \end{lstlisting}
-Each iteration logs $|R|$, the scaled residual $|R|/|R_1|$ ($R_1$ the
-residual of the step's first iteration; for information, not used to judge
-convergence) and the linear iterations (and whether the linear solve
-converged).  $|R|$ is the RMS residual, the 2-norm divided by
-the square root of the global number of rows ($N\,n_{\mathrm{dof}}$), so
-a tolerance means the same on every mesh and for scalar and vector
-systems.  The first iteration always solves, so every step is corrected
-against the true residual; the convergence tolerance is on the absolute
-RMS norm and only stops further iterations.  Convergence is judged on the
-residual at the updated solution: the assembly at the top of iteration
-$k>0$ measures it, and a converged system skips its solve, so stopping
-costs one assembly.  Mare-Nalu always solves and judges convergence on the
+$|R|$ is the RMS residual, the 2-norm divided by the square root of the
+global number of rows ($N\,n_{\mathrm{dof}}$), and $|R_1|$ its value at the
+system's first solve of the time step: \texttt{pre\_timestep\_work} sets a
+flag that the first assembly clears, so $|R_1|$ is kept over the realm's
+outer iterations as well as the system's own.
+
+Two separate checks use these norms.  The nonlinear iterations stop on the
+\emph{scaled} residual $|R|/|R_1|$; the run stops at steady state on the
+\emph{unscaled} one, through the mean norm (Section~\ref{sec:time}).
+
+The first solve of a step has a scaled residual of one, so every step is
+corrected against the true residual.  Convergence is judged on the
+residual at the updated solution: the next assembly measures it, and a
+converged system skips its solve, so stopping costs one assembly.
+Mare-Nalu always solves and judges convergence on the
 residual it computed before that solve, so its decision lags one iteration
 and costs an extra solve; it also divides every system by
 $\sqrt{N_{\mathrm{nodes}}}$, which leaves a vector system's norm
@@ -3315,6 +3331,20 @@ tolerance is relative to the initial linear residual.  Because the
 right-hand side is the true residual (Section~\ref{sec:linsys}), an
 inexact linear solve slows convergence but does not change the converged
 answer.
+
+The log has the layout of Mare-Nalu's: a heading per step, the outer
+iteration, the system's own iteration, and one line per assembly and solve
+with the linear iterations, the linear residual, $|R|$ and $|R|/|R_1|$.
+The names below are examples; the consistent-mass $G p$ has its own line,
+and in the first step it comes first.
+\begin{lstlisting}
+NLI    Name           Linear Iter      Linear Res     NLinear Res    Scaled NLR
+1/1    Equation System Iteration
+ 1/2      myLowMach
+        MomentumEQS             ...             ...            ...           ...
+        ContinuityEQS           ...             ...            ...           ...
+ 2/2      myLowMach
+\end{lstlisting}
 
 \texttt{solve\_and\_update} is virtual so that a system can add work
 around the base loop (property updates, post-processing) without
@@ -3327,13 +3357,14 @@ coupled by the realm's outer iterations.  A coupled set is a container of
 such systems, each with its own linear system, driver and unknown:
 \texttt{LowMachEquationSystem} holds momentum and continuity, and will hold
 enthalpy (Section~\ref{sec:momentum}).  Each system exposes one nonlinear
-iteration, \texttt{assemble\_and\_solve(k)}, which returns false when the
-system has converged at iteration $k>0$ and skipped its solve; the base
+iteration, \texttt{assemble\_and\_solve()}, which returns false when the
+system has converged and skipped its solve; the base
 \texttt{solve\_and\_update} loops over it.  The low-Mach loop is
 \begin{lstlisting}
-for k < max_iterations:
-  momentumSolved = momentum.assemble_and_solve(k)
-  continuitySolved = continuity.assemble_and_solve(k)
+first call only: continuity.compute_projected_nodal_gradient(), copy_lagged()
+for k < max_iterations:                // the system's, not the realm's
+  momentumSolved = momentum.assemble_and_solve()
+  continuitySolved = continuity.assemble_and_solve()
   if !momentumSolved and !continuitySolved: break
   copy_lagged()                        // u, G p of this iteration
   continuity.compute_projected_nodal_gradient()
@@ -3341,9 +3372,10 @@ for k < max_iterations:
 \end{lstlisting}
 A system that has converged at the current coupled state skips its solve
 while the other solves; the projection then moves the state and the next
-iteration checks both again.  The step ends when both have converged at
+iteration checks both again.  The loop ends when both have converged at
 the same state, without a further projection, or after
-\texttt{max\_iterations}.
+\texttt{max\_iterations}.  The realm's outer iterations repeat this loop
+and always run to their own \texttt{max\_iterations}.
 
 \subsection{Heat conduction}
 
@@ -3431,8 +3463,9 @@ time.  A new function is a struct, one branch in
 \texttt{fill\_nodal\_user\_function}, \texttt{user\_function\_is\_time\_dependent}
 and \texttt{user\_function\_num\_components}) and one pair in
 \texttt{is\_user\_function}.  The pairs are
-(\texttt{temperature}, \texttt{steady\_3d\_thermal}) and
-(\texttt{velocity} and \texttt{pressure}, \texttt{poiseuille\_pipe}).
+(\texttt{temperature}, \texttt{steady\_3d\_thermal}),
+(\texttt{velocity} and \texttt{pressure}, \texttt{poiseuille\_pipe}) and
+(\texttt{velocity}, \texttt{poiseuille\_channel}).
 
 \subsection{Adding an equation system}
 
@@ -3736,7 +3769,7 @@ without the NSO term it fails within 15.
 The heat-conduction gold files serve both rank counts.  To accept a new result, copy
 \texttt{<name>.norm} over the gold file.  Accuracy against the exact
 solution is the unit test's job: the regression input's linear tolerance
-is $10^{-5}$, yet, since the first iteration of every step always solves
+is $10^{-5}$, yet, since the first solve of every step is never skipped
 against the true residual, the final temperature is within
 $4.0\times10^{-8}$ of the exact steady solution, as in the unit test.
 

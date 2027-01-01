@@ -234,8 +234,8 @@ void parse_equation_systems(const YAML::Node& node, RealmOptions& realm)
               "systems"});
 
   realm.equationSystemsName = required<std::string>(node, "name", where);
-  realm.nonlinearIterations =
-    optional(node, "max_iterations", realm.nonlinearIterations, where);
+  realm.maxIterations =
+    optional(node, "max_iterations", realm.maxIterations, where);
   realm.solverSpecification =
     required<std::map<std::string, std::string>>(
       node, "solver_system_specification", where);
@@ -839,7 +839,7 @@ void print_options(std::ostream& os, const SimulationOptions& options)
   for (const RealmOptions& r : options.realms) {
     os << "  realm " << r.name << ": mesh " << r.meshFile << "\n";
     os << "    equation systems " << r.equationSystemsName
-       << ", nonlinear iterations " << r.nonlinearIterations << "\n";
+       << ", nonlinear iterations " << r.maxIterations << "\n";
     for (const EquationSystemOptions& e : r.systems) {
       os << "      " << e.type << " " << e.name << ": max iterations "
          << e.maxIterations << ", tolerance " << e.convergenceTolerance

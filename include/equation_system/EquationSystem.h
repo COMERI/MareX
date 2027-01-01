@@ -37,7 +37,7 @@
 //   each time step:
 //     compute_adaptive_time_step()          sets the step, if adaptive
 //     pre_timestep_work(time)               at the new time
-//     solve_and_update()
+//     solve_and_update()                    each outer iteration
 //     provide_norm()                        for the log and regression tests
 
 namespace mare{
@@ -116,9 +116,9 @@ public:
   // and when that is valid, to the log.
   void report_preconditioner_update(std::ostream& log) const;
 
-  // Work before a time step's solve at the new time; the base sets the
-  // time-dependent boundary data again. A derived system that overrides it
-  // calls the base.
+  // Work before a time step's solve at the new time: a new first residual and
+  // the time-dependent boundary data. A derived system that overrides it calls
+  // the base.
   virtual void pre_timestep_work(const double time);
 
   // The system's nonlinear iterations for this time step: assemble the
@@ -126,10 +126,9 @@ public:
   // residual at the updated solution is below the tolerance.
   virtual void solve_and_update();
 
-  // Nonlinear iteration k: assemble the residual at the current solution and,
-  // unless converged (k > 0), solve for the increment and update. Returns
-  // false when converged.
-  bool assemble_and_solve(const int k);
+  // Assemble the residual at the current solution and, unless converged, solve
+  // for the increment and update. Returns false when converged.
+  bool assemble_and_solve();
 
   // The time step the system asks for; no limit by default.
   virtual double compute_adaptive_time_step()
@@ -137,7 +136,7 @@ public:
     return std::numeric_limits<double>::max();
   }
 
-  // The residual norm at the first nonlinear iteration of the last step.
+  // The residual norm at the first solve of the last step.
   virtual double provide_norm() const { return firstResidualNorm_; }
 
   const std::string& name() const { return options_.name; }
@@ -174,6 +173,8 @@ protected:
   std::unique_ptr<LinearSolver> linsolver_;
 
   std::unique_ptr<SolverAlgDriver> driver_;
+
+  bool firstTimeStepSolve_ = true;
 
   double firstResidualNorm_ = 0.0;
 

@@ -28,6 +28,7 @@
 #include <iomanip>
 #include <limits>
 #include <ostream>
+#include <sstream>
 #include <utility>
 
 namespace mare{
@@ -59,6 +60,8 @@ EquationSystem::populate_boundary_data(const double time)
 void
 EquationSystem::pre_timestep_work(const double time)
 {
+  firstTimeStepSolve_ = true;
+
   for (const auto& data : boundaryData_) {
     if (data->time_dependent()) {
       data->execute(time);
@@ -200,17 +203,18 @@ void
 EquationSystem::solve_and_update()
 {
   for (int k = 0; k < options_.maxIterations; ++k) {
-    if (!assemble_and_solve(k)) {
+    MareXEnv::self().marexOutputP0()
+      << " " << k + 1 << "/" << options_.maxIterations
+      << std::setw(15) << std::right << name() << std::endl;
+    if (!assemble_and_solve()) {
       break;
     }
   }
 }
 
 bool
-EquationSystem::assemble_and_solve(const int k)
+EquationSystem::assemble_and_solve()
 {
-  std::ostream& log = MareXEnv::self().marexOutputP0();
-
   // Assemble the residual at the current solution.
   Kokkos::Timer timer;
   driver_->execute();
@@ -222,43 +226,49 @@ EquationSystem::assemble_and_solve(const int k)
   residualNorm[0] /= std::sqrt(
     static_cast<double>(linsys_->owned_map()->getGlobalNumElements()));
 
-  if (k == 0) {
+  if (firstTimeStepSolve_) {
     firstResidualNorm_ = residualNorm[0];
+    firstTimeStepSolve_ = false;
   }
 
-  // Residual relative to the step's first iteration; for the log only.
+  // Residual relative to the step's first solve.
   const double scaledResidualNorm = residualNorm[0]
-    / std::max(std::numeric_limits<double>::min(), firstResidualNorm_);
+    / std::max(std::numeric_limits<double>::epsilon(), firstResidualNorm_);
 
-  // Converged: no solve. The first iteration always solves, so every step
-  // updates against the true residual.
-  if (k > 0 && residualNorm[0] < options_.convergenceTolerance) {
-    log << "  " << name() << " iteration " << k + 1 << ": |R| "
-        << std::scientific << std::setprecision(4) << residualNorm[0]
-        << ", scaled " << scaledResidualNorm << ", converged" << std::endl;
-    return false;
+  // Converged: no solve.
+  const bool converged = scaledResidualNorm < options_.convergenceTolerance;
+  int numIterations = 0;
+  double linearResidual = 0.0;
+  bool linearConverged = true;
+  if (!converged) {
+
+    // Solve for the increment, starting from zero.
+    LinearSystem::MultiVector x(linsys_->owned_map(), 1);
+    timer.reset();
+    linearConverged = linsolver_->solve(*linsys_, x, numIterations);
+    Kokkos::fence();
+    timeSolve_ += timer.seconds();
+    linearResidual = linsolver_->linear_residual();
+
+    // solution += increment, on the device.
+    linsys_->copy_tpetra_to_stk(x, *increment_);
+    stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
+      1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
   }
 
-  // Solve for the increment, starting from zero.
-  LinearSystem::MultiVector x(linsys_->owned_map(), 1);
-  int numIterations = 0;
-  timer.reset();
-  const bool converged =
-    linsolver_->solve(*linsys_, x, numIterations);
-  Kokkos::fence();
-  timeSolve_ += timer.seconds();
+  // The columns of the realm's heading.
+  const int nameOffset = static_cast<int>(name().length()) + 8;
+  std::ostringstream line;
+  line << std::right << std::setw(nameOffset) << name()
+       << std::setw(32 - nameOffset) << numIterations
+       << std::setw(18) << linearResidual
+       << std::setw(15) << residualNorm[0]
+       << std::setw(14) << scaledResidualNorm;
+  MareXEnv::self().marexOutputP0()
+    << line.str() << (linearConverged ? "" : " (linear solve not converged)")
+    << std::endl;
 
-  log << "  " << name() << " iteration " << k + 1 << ": |R| "
-      << std::scientific << std::setprecision(4) << residualNorm[0]
-      << ", scaled " << scaledResidualNorm << ", linear its " << numIterations
-      << (converged ? "" : " (linear solve not converged)") << std::endl;
-
-  // solution += increment, on the device.
-  linsys_->copy_tpetra_to_stk(x, *increment_);
-  stk::mesh::field_axpy<stk::ngp::DeviceSpace>(
-    1.0, *increment_, *solution_, stk::mesh::selectField(*solution_));
-
-  return true;
+  return !converged;
 }
 
 void

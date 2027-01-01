@@ -125,7 +125,7 @@ struct RealmOptions
   std::string name;
   std::string meshFile;
   std::string equationSystemsName;
-  int nonlinearIterations = 1;
+  int maxIterations = 1;
   std::map<std::string, std::string> solverSpecification;  // dof to solver
   std::vector<EquationSystemOptions> systems;
   std::vector<InitialConditionOptions> initialConditions;
