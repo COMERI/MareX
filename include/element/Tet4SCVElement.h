@@ -34,10 +34,13 @@ struct Tet4SCVElement
   using ScratchSpace =
     typename ExecSpace::scratch_memory_space;
 
+  // Scratch arrays, each with its size in the type; an algorithm makes one with
+  // name(team.thread_scratch(0)), once per thread and before the element loop.
+
   // Element coordinates: [node][dimension]
   using CoordinatesView =
     Kokkos::View<
-      double**,
+      double[nodesPerElement][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -46,7 +49,7 @@ struct Tet4SCVElement
   // Shape-function derivatives: [SCV integration point][node][dimension]
   using DndxView =
     Kokkos::View<
-      double***,
+      double[numScvIp][nodesPerElement][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -55,7 +58,7 @@ struct Tet4SCVElement
   // SCV volumes: [SCV integration point][volume]
   using ScvVolumeView =
     Kokkos::View<
-      double**,
+      double[numScvIp][numIpVolumes],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -64,45 +67,37 @@ struct Tet4SCVElement
   // Shape functions at the SCV integration points: [SCV integration point][node]
   using ShapeFcnView =
     Kokkos::View<
-      double**,
+      double[numScvIp][nodesPerElement],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
   // Scratch requirements are exposed independently.
-  // An algorithm only allocates what it actually uses.
-  static constexpr std::size_t
+  // An algorithm only allocates what it actually uses. shmem_size() includes
+  // the padding that thread_scratch needs.
+  static std::size_t
   coordinates_scratch_size()
   {
-    return sizeof(double)
-      * nodesPerElement
-      * spatialDim;
+    return CoordinatesView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   dndx_scratch_size()
   {
-    return sizeof(double)
-      * numScvIp
-      * nodesPerElement
-      * spatialDim;
+    return DndxView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   scv_volume_scratch_size()
   {
-    return sizeof(double)
-      * numScvIp
-      * numIpVolumes;
+    return ScvVolumeView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   shape_fcn_scratch_size()
   {
-    return sizeof(double)
-      * numScvIp
-      * nodesPerElement;
+    return ShapeFcnView::shmem_size();
   }
 
   // SCV element operations.

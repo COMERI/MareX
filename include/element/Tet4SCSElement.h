@@ -35,10 +35,13 @@ struct Tet4SCSElement
   using ScratchSpace =
     typename ExecSpace::scratch_memory_space;
 
+  // Scratch arrays, each with its size in the type; an algorithm makes one with
+  // name(team.thread_scratch(0)), once per thread and before the element loop.
+
   // Element coordinates: [node][dimension]
   using CoordinatesView =
     Kokkos::View<
-      double**,
+      double[nodesPerElement][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -47,7 +50,18 @@ struct Tet4SCSElement
   // Shape-function derivatives: [SCS integration point][node][dimension]
   using DndxView =
     Kokkos::View<
-      double***,
+      double[numScsIp][nodesPerElement][spatialDim],
+      Kokkos::LayoutRight,
+      ScratchSpace,
+      Kokkos::MemoryTraits<
+        Kokkos::Unmanaged>>;
+
+  // Shape-function derivatives at the integration points of a boundary face of
+  // class FaceElement, for face_grad_op: [face integration point][node][dimension]
+  template <typename FaceElement>
+  using FaceDndxView =
+    Kokkos::View<
+      double[FaceElement::numScsIp][nodesPerElement][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -56,7 +70,7 @@ struct Tet4SCSElement
   // SCS area vectors: [SCS integration point][interface][dimension]
   using AreaVecView =
     Kokkos::View<
-      double***,
+      double[numScsIp][numIpInterfaces][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -65,58 +79,46 @@ struct Tet4SCSElement
   // Shape functions at the SCS integration points: [SCS integration point][node]
   using ShapeFcnView =
     Kokkos::View<
-      double**,
+      double[numScsIp][nodesPerElement],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
   // Scratch requirements are exposed independently.
-  // An algorithm only allocates what it actually uses.
-  static constexpr std::size_t
+  // An algorithm only allocates what it actually uses. shmem_size() includes
+  // the padding that thread_scratch needs.
+  static std::size_t
   coordinates_scratch_size()
   {
-    return sizeof(double)
-      * nodesPerElement
-      * spatialDim;
+    return CoordinatesView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   dndx_scratch_size()
   {
-    return sizeof(double)
-      * numScsIp
-      * nodesPerElement
-      * spatialDim;
+    return DndxView::shmem_size();
   }
 
   // Face scratch depends on the face element class (FaceElement), whose SCS
   // points are the face integration points.
   template <typename FaceElement>
-  static constexpr std::size_t
+  static std::size_t
   face_dndx_scratch_size()
   {
-    return sizeof(double)
-      * FaceElement::numScsIp
-      * nodesPerElement
-      * spatialDim;
+    return FaceDndxView<FaceElement>::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   area_vec_scratch_size()
   {
-    return sizeof(double)
-      * numScsIp
-      * numIpInterfaces
-      * spatialDim;
+    return AreaVecView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   shape_fcn_scratch_size()
   {
-    return sizeof(double)
-      * numScsIp
-      * nodesPerElement;
+    return ShapeFcnView::shmem_size();
   }
 
   // SCS element operations.
@@ -466,7 +468,7 @@ struct Tet4SCSElement
   static void face_grad_op(
     const int faceOrdinal,
     const CoordinatesView& coordinates,
-    const DndxView& dndx)
+    const FaceDndxView<FaceElement>& dndx)
   {
     constexpr int numFaceIp = FaceElement::numScsIp;
 

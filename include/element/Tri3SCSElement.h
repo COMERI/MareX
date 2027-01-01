@@ -34,10 +34,13 @@ struct Tri3SCSElement
   using ScratchSpace =
     typename ExecSpace::scratch_memory_space;
 
+  // Scratch arrays, each with its size in the type; an algorithm makes one with
+  // name(team.thread_scratch(0)), once per thread and before the element loop.
+
   // Face coordinates: [node][dimension]
   using CoordinatesView =
     Kokkos::View<
-      double**,
+      double[nodesPerElement][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -46,7 +49,7 @@ struct Tri3SCSElement
   // SCS area vectors: [SCS integration point][interface][dimension]
   using AreaVecView =
     Kokkos::View<
-      double***,
+      double[numScsIp][numIpInterfaces][spatialDim],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
@@ -55,37 +58,31 @@ struct Tri3SCSElement
   // Shape functions at the SCS integration points: [SCS integration point][node]
   using ShapeFcnView =
     Kokkos::View<
-      double**,
+      double[numScsIp][nodesPerElement],
       Kokkos::LayoutRight,
       ScratchSpace,
       Kokkos::MemoryTraits<
         Kokkos::Unmanaged>>;
 
   // Scratch requirements are exposed independently.
-  // An algorithm only allocates what it actually uses.
-  static constexpr std::size_t
+  // An algorithm only allocates what it actually uses. shmem_size() includes
+  // the padding that thread_scratch needs.
+  static std::size_t
   coordinates_scratch_size()
   {
-    return sizeof(double)
-      * nodesPerElement
-      * spatialDim;
+    return CoordinatesView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   area_vec_scratch_size()
   {
-    return sizeof(double)
-      * numScsIp
-      * numIpInterfaces
-      * spatialDim;
+    return AreaVecView::shmem_size();
   }
 
-  static constexpr std::size_t
+  static std::size_t
   shape_fcn_scratch_size()
   {
-    return sizeof(double)
-      * numScsIp
-      * nodesPerElement;
+    return ShapeFcnView::shmem_size();
   }
 
   // SCS element operations.

@@ -51,64 +51,12 @@ void assemble_face_flux(
     ngpMesh.get_bucket(stk::topology::FACE_RANK, bucketId).size();
 
   // Per-thread scratch, reused for every face this thread processes.
-  const std::size_t coordinatesBytes =
-    Element::coordinates_scratch_size();
-
-  const std::size_t faceDndxBytes =
-    Element::template face_dndx_scratch_size<FaceElement>();
-
-  const std::size_t faceCoordinatesBytes =
-    FaceElement::coordinates_scratch_size();
-
-  const std::size_t areaVecBytes =
-    FaceElement::area_vec_scratch_size();
-
-  const std::size_t shapeFcnBytes =
-    FaceElement::shape_fcn_scratch_size();
-
-  double* ptr =
-    static_cast<double*>(
-      team.thread_scratch(0).get_shmem(
-        coordinatesBytes +
-        faceDndxBytes +
-        faceCoordinatesBytes +
-        areaVecBytes +
-        shapeFcnBytes));
-
-  typename Element::CoordinatesView coordinates(
-    ptr,
-    nodesPerElement,
-    spatialDim);
-
-  ptr += coordinatesBytes / sizeof(double);
-
-  typename Element::DndxView dndx(
-    ptr,
-    numFaceIp,
-    nodesPerElement,
-    spatialDim);
-
-  ptr += faceDndxBytes / sizeof(double);
-
-  typename FaceElement::CoordinatesView faceCoordinates(
-    ptr,
-    nodesPerFace,
-    spatialDim);
-
-  ptr += faceCoordinatesBytes / sizeof(double);
-
-  typename FaceElement::AreaVecView areaVec(
-    ptr,
-    numFaceIp,
-    FaceElement::numIpInterfaces,
-    spatialDim);
-
-  ptr += areaVecBytes / sizeof(double);
-
-  typename FaceElement::ShapeFcnView shapeFcn(
-    ptr,
-    numFaceIp,
-    nodesPerFace);
+  typename Element::CoordinatesView coordinates(team.thread_scratch(0));
+  // The element's gradients at the face's points, so sized by the pair; "template" is required C++ syntax.
+  typename Element::template FaceDndxView<FaceElement> dndx(team.thread_scratch(0));
+  typename FaceElement::CoordinatesView faceCoordinates(team.thread_scratch(0));
+  typename FaceElement::AreaVecView areaVec(team.thread_scratch(0));
+  typename FaceElement::ShapeFcnView shapeFcn(team.thread_scratch(0));
 
   // The face shape functions at the integration points do not depend on the
   // face, so they are filled once per thread.

@@ -51,53 +51,10 @@ void assemble_element_continuity(
     ngpMesh.get_bucket(stk::topology::ELEM_RANK, bucketId).size();
 
   // Per-thread scratch, reused for every element this thread processes.
-  const std::size_t coordinatesBytes =
-    Element::coordinates_scratch_size();
-
-  const std::size_t areaVecBytes =
-    Element::area_vec_scratch_size();
-
-  const std::size_t dndxBytes =
-    Element::dndx_scratch_size();
-
-  const std::size_t shapeFcnBytes =
-    Element::shape_fcn_scratch_size();
-
-  double* ptr =
-    static_cast<double*>(
-      team.thread_scratch(0).get_shmem(
-        coordinatesBytes +
-        areaVecBytes +
-        dndxBytes +
-        shapeFcnBytes));
-
-  typename Element::CoordinatesView coordinates(
-    ptr,
-    nodesPerElement,
-    nDim);
-
-  ptr += coordinatesBytes / sizeof(double);
-
-  typename Element::AreaVecView areaVec(
-    ptr,
-    Element::numScsIp,
-    Element::numIpInterfaces,
-    nDim);
-
-  ptr += areaVecBytes / sizeof(double);
-
-  typename Element::DndxView dndx(
-    ptr,
-    Element::numScsIp,
-    nodesPerElement,
-    nDim);
-
-  ptr += dndxBytes / sizeof(double);
-
-  typename Element::ShapeFcnView shapeFcn(
-    ptr,
-    Element::numScsIp,
-    nodesPerElement);
+  typename Element::CoordinatesView coordinates(team.thread_scratch(0));
+  typename Element::AreaVecView areaVec(team.thread_scratch(0));
+  typename Element::DndxView dndx(team.thread_scratch(0));
+  typename Element::ShapeFcnView shapeFcn(team.thread_scratch(0));
 
   // The shape functions at the SCS integration points do not depend on the
   // element, so they are filled once per thread.
