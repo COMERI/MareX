@@ -18,6 +18,7 @@
 #include "diffusion/AssembleMomentumScsSymmetryAlg.h"
 #include "env/MareXEnv.h"
 #include "fused/AssembleMomentumTimeAdvDiffElemAlg.h"
+#include "nso/AssembleMomentumNsoElemSolverAlg.h"
 #include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
 #include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureScsElemAlg.h"
@@ -40,12 +41,6 @@
 
 namespace mare{
 namespace{
-
-// Penalty factor of the weak wall and inflow velocity.
-constexpr double penaltyFactor = 2.0;
-
-// Penalty factor of the open pressure (continuity's).
-constexpr double openPenaltyFactor = 2.0;
 
 // A field another system of the realm declared.
 stk::mesh::Field<double>& realm_field(Realm& realm, const char* name)
@@ -131,7 +126,8 @@ MomentumEquationSystem::MomentumEquationSystem(
     else if (term != "diffusion" && term != "pressure" && term != "time"
              && term != "lumped_time"
              && term != "advection" && term != "time_advection_diffusion"
-             && term != "lumped_time_advection_diffusion") {
+             && term != "lumped_time_advection_diffusion"
+             && term != "nso_2nd_alt") {
       throw std::runtime_error(
         "Momentum " + name() + ": unknown velocity term " + term);
     }
@@ -250,6 +246,10 @@ MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       driver_->add_algorithm<AssembleMomentumPressureScsElemAlg>(
         INTERIOR, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
+    else if (term == "nso_2nd_alt") {
+      driver_->add_algorithm<AssembleMomentumNsoElemSolverAlg>(
+        INTERIOR, part, realm_.coordinates(), *density_, *velocity_);
+    }
     else if (term == "body_force") {
       driver_->add_algorithm<AssembleMomentumBodyForceScvElemAlg>(
         INTERIOR, part, realm_.coordinates(), bodyForce_);
@@ -298,7 +298,8 @@ MomentumEquationSystem::register_wall_bc(
   // Viscous stress and penalty; mdot u_i only with blowing.
   driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
     WALL, part, realm_.coordinates(), *velocity_, *velocityBc_,
-    *velocityBcBlowing_, *density_, *viscosity_, penaltyFactor,
+    *velocityBcBlowing_, *density_, *viscosity_,
+    realm_.options().velocityPenaltyFactor,
     realm_.options().divUStressScaling);
 
   // Pressure p A_i, with the solution's pressure.
@@ -333,7 +334,7 @@ MomentumEquationSystem::register_open_bc(
       realm_field(realm_, "pressure_bc"),
       realm_field(realm_, "open_total_pressure_factor"),
       realm_field(realm_, "dpdx_lagged"),
-      realm_.time_state(), openPenaltyFactor);
+      realm_.time_state(), realm_.options().openPenaltyFactor);
   }
 
   // Pressure p A_i, with the specified open pressure.
@@ -376,7 +377,8 @@ MomentumEquationSystem::register_inflow_bc(
   driver_->add_algorithm<AssembleMomentumPenaltyVelocityScsAlg>(
     INFLOW, part, realm_.coordinates(), *velocity_, *velocityBcMass_,
     advection_ ? *velocityBcMass_ : *velocityBcZero_, *density_,
-    *viscosity_, penaltyFactor, realm_.options().divUStressScaling);
+    *viscosity_,
+    realm_.options().velocityPenaltyFactor, realm_.options().divUStressScaling);
 
   // Pressure p A_i, with the solution's pressure.
   if (pressure_) {

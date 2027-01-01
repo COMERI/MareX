@@ -83,6 +83,7 @@ set(APP_SOURCES
     src/equation_system/HeatCondEquationSystem.cpp
     src/equation_system/LowMachEquationSystem.cpp
     src/equation_system/MomentumEquationSystem.cpp
+    src/equation_system/ProjectedNodalGradientEquationSystem.cpp
     src/linear_system/LinearSolver.cpp
     src/linear_system/LinearSystem.cpp
     src/algorithm/AlgorithmDriver.cpp
@@ -91,9 +92,11 @@ set(APP_SOURCES
     src/gradient/ComputeNodalGradScalarScsElemAlg.cpp
     src/gradient/ComputeNodalGradScalarScsBoundaryAlg.cpp
     src/gradient/ComputeNodalGradPressureScsOpenAlg.cpp
+    src/gradient/AssembleProjectedNodalGradElemSolverAlg.cpp
     src/diffusion/AssembleDiffusionScsElemAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsElemAlg.cpp
     src/penalty/AssembleDiffusionScsPenaltyWallAlg.cpp
+    src/nso/AssembleMomentumNsoElemSolverAlg.cpp
     src/penalty/AssembleMomentumPenaltyVelocityScsAlg.cpp
     src/diffusion/AssembleMomentumDiffusionScsOpenAlg.cpp
     src/diffusion/AssembleMomentumScsSymmetryAlg.cpp
@@ -362,9 +365,13 @@ add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
 
 # low-Mach duct, 1x2x10: uniform inflow, open, walls and symmetry planes, 30
-# steps
+# steps; Tet10 with the consistent mass matrix pressure gradient
 add_mare_regression_test(cvfemDuctInflowTet4 4 1.0e-10)
 add_mare_regression_test(cvfemDuctInflowTet10 4 1.0e-10)
+
+# the same at 100 times the Reynolds number, with the nonlinear stabilization
+# operator, 20 steps
+add_mare_regression_test(cvfemDuctInflowHighReTet10 4 1.0e-10)
 
 # low-Mach pipe, uniform inflow to an open boundary, to steady state (100
 # steps): error of the developed profile at the outlet

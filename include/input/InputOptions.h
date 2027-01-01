@@ -132,6 +132,10 @@ struct RealmOptions
   MaterialPropertyOptions materialProperties;
   std::map<std::string, std::vector<std::string>> pdeContributions;  // dof to terms
   std::map<std::string, std::vector<double>> sourceTermParameters;  // dof to parameters
+  bool consistentMassPressureGradient = false;  // dpdx by a linear solve
+  double temperaturePenaltyFactor = 4.0;  // weak wall temperature, factor k / L
+  double velocityPenaltyFactor = 4.0;  // weak wall and inflow velocity, factor mu / L
+  double openPenaltyFactor = 4.0;  // open pressure penalty, factor / L
   double divUStressScaling = 0.0;  // scales the explicit div(u) viscous stress
   std::vector<WallBoundaryConditionOptions> wallBoundaryConditions;
   std::vector<OpenBoundaryConditionOptions> openBoundaryConditions;

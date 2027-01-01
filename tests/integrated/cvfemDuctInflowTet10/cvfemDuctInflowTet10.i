@@ -24,6 +24,16 @@ linear_solvers:
     kspace: 100
     output_level: 0
 
+  - name: solve_dpdx
+    type: tpetra
+    method: gmres
+    preconditioner: jacobi
+    preconditioner_update: keep
+    tolerance: 1e-5
+    max_iterations: 100
+    kspace: 100
+    output_level: 0
+
 realms:
 
   - name: fluidRealm
@@ -41,6 +51,7 @@ realms:
       solver_system_specification:
         velocity: solve_velocity
         pressure: solve_pressure
+        dpdx: solve_dpdx
 
       systems:
         - LowMachEOM:
@@ -71,8 +82,11 @@ realms:
       options:
 
       - pde_contributions:
-          velocity: [lumped_time_advection_diffusion, pressure]
+          velocity: [time_advection_diffusion, pressure]
           pressure: [advection]
+
+      - consistent_mass_matrix_png:
+          pressure: yes
 
     boundary_conditions:
 

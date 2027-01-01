@@ -233,6 +233,39 @@ main()
          }()),
     "unknown option 'pde_contribution'");
 
+  // Penalty factors and the consistent mass matrix of the pressure gradient.
+  const std::string noTerms =
+    "      systems:\n        - HeatConduction:\n            name: hc\n";
+  const auto withSolutionOption = [&](const std::string& line) {
+    return with(noTerms, noTerms
+      + "    solution_options:\n      name: so\n" + line);
+  };
+  check(withTerms.realms[0].temperaturePenaltyFactor == 4.0
+          && withTerms.realms[0].velocityPenaltyFactor == 4.0
+          && withTerms.realms[0].openPenaltyFactor == 4.0
+          && !withTerms.realms[0].consistentMassPressureGradient,
+        "default penalty factors, lumped pressure gradient");
+  check(mare::parse_input_string(
+          withSolutionOption("      velocity_penalty_factor: 4.0\n"
+                             "      open_penalty_factor: 2.0\n"))
+          .realms[0].openPenaltyFactor == 2.0,
+        "open_penalty_factor");
+  check(mare::parse_input_string(
+          withSolutionOption("      temperature_penalty_factor: 2.0\n"))
+          .realms[0].temperaturePenaltyFactor == 2.0,
+        "temperature_penalty_factor");
+  check_rejected(withSolutionOption("      temperature_penalty_factor: 0.0\n"),
+                 "temperature_penalty_factor must be positive");
+  check_rejected(withSolutionOption("      open_penalty_factor: 0.0\n"),
+                 "open_penalty_factor must be positive");
+  check_rejected(withSolutionOption("      velocity_penalty_factor: -1.0\n"),
+                 "velocity_penalty_factor must be positive");
+  check_rejected(
+    withSolutionOption("      options:\n"
+                       "        - consistent_mass_matrix_png:\n"
+                       "            pressure: yes\n"),
+    "needs a linear solver for dpdx");
+
   // Manufactured solution: a wall temperature from a user function and the
   // solution norm.
   const mare::SimulationOptions mms =

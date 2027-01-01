@@ -23,12 +23,6 @@
 #include <stdexcept>
 
 namespace mare{
-namespace{
-
-// Penalty factor of the weak wall temperature.
-constexpr double penaltyFactor = 2.0;
-
-} // namespace
 
 HeatCondEquationSystem::HeatCondEquationSystem(
   Realm& realm,
@@ -176,7 +170,7 @@ HeatCondEquationSystem::register_wall_bc(
 
     driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
       WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
-      *conductivity_, penaltyFactor);
+      *conductivity_, realm_.options().temperaturePenaltyFactor);
   }
   else if (bc.type == "convection") {
     // h*(T-Tref) contribution; h and Tref set by populate_boundary_data.
