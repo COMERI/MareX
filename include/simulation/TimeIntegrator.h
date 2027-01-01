@@ -15,7 +15,8 @@
 
 // Time loop over its realms: advance every realm, write output, then set the
 // old states for the next step. The step is fixed, or adaptive: the input step
-// first, then the smallest step any realm asks for.
+// first, then the smallest step any realm asks for. The loop ends at the last
+// step, or when the mean residual is below the steady-state value.
 
 namespace mare{
 

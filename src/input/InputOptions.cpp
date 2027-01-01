@@ -651,7 +651,7 @@ TimeIntegratorOptions parse_time_integrators(const YAML::Node& node)
   check_keys(body, type,
              {"name", "start_time", "termination_step_count", "time_step",
               "time_stepping_type", "time_step_count", "second_order_accuracy",
-              "realms"});
+              "steady_state_nonlinear_residual", "realms"});
   require_value(body, "second_order_accuracy", false, type);
 
   TimeIntegratorOptions options;
@@ -668,6 +668,13 @@ TimeIntegratorOptions parse_time_integrators(const YAML::Node& node)
                 "time_stepping_type must be fixed or adaptive");
   }
   options.adaptive = stepping == "adaptive";
+  options.steadyStateNonlinearResidual =
+    optional(body, "steady_state_nonlinear_residual",
+             options.steadyStateNonlinearResidual, type);
+  if (!(options.steadyStateNonlinearResidual > 0.0)) {
+    input_error(body["steady_state_nonlinear_residual"], type,
+                "steady_state_nonlinear_residual must be positive");
+  }
   options.realmNames = required<std::vector<std::string>>(body, "realms", type);
   return options;
 }
@@ -916,7 +923,7 @@ void print_options(std::ostream& os, const SimulationOptions& options)
      << (t.adaptive ? " adaptive steps, the first of " : " steps of ")
      << t.timeStep << " from t = " << t.startTime << ", realms ";
   print_names(os, t.realmNames);
-  os << "\n";
+  os << ", steady-state residual " << t.steadyStateNonlinearResidual << "\n";
 }
 
 } // namespace mare

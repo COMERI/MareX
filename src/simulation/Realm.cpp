@@ -464,10 +464,10 @@ Realm::post_process(const int step, const double time)
 }
 
 void
-Realm::output(const int step, const double time)
+Realm::output(const int step, const double time, const bool steady)
 {
   if (!options_.output.fileName.empty()
-      && step % options_.output.frequency == 0) {
+      && (steady || step % options_.output.frequency == 0)) {
     mesh_->write_output(time);
   }
 }

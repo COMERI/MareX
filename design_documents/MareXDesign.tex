@@ -2887,7 +2887,8 @@ only), \texttt{output\_variables}$\ast$ (nodal or element fields) \\
 \texttt{name}$\ast$, \texttt{start\_time} (0),
 \texttt{termination\_step\_count}$\ast$ (number of steps),
 \texttt{time\_step}$\ast$, \texttt{time\_stepping\_type}
-(\texttt{fixed} or \texttt{adaptive}), \texttt{time\_step\_count} (0; the step number
+(\texttt{fixed} or \texttt{adaptive}), 
+\texttt{steady\_state\_nonlinear\_residual} (smallest positive double), \texttt{time\_step\_count} (0; the step number
 before the first step), \texttt{second\_order\_accuracy} (\texttt{no}
 only), \texttt{realms}$\ast$ \\
 \bottomrule
@@ -2926,10 +2927,17 @@ for step = time_step_count + 1 .. time_step_count + termination_step_count:
   for each realm: pre_timestep_work(time) // time-dependent boundary data
   for each realm: advance()               // nonlinear iterations
   log "Mean System Norm: <norm> <step> <time>"   // mean over realms
+  steady = norm < steady_state_nonlinear_residual
   for each realm:
-    output(step, time)                    // if step % output_frequency == 0
+    output(step, time, steady)            // step % output_frequency == 0, or steady
     update_states()                       // N = NP1, on the device
+  if steady: stop
 \end{lstlisting}
+With \texttt{steady\_state\_nonlinear\_residual} the step count is an upper
+limit, and the state at the stop is written.  The norm is the residual at the start of
+the step, where the time term vanishes, so it measures the distance from steady
+state.  It scales with the cell size, so one value is looser on a finer mesh.
+The default is never reached unless the residual is zero.
 Output follows the solve and precedes the state update, so the file holds
 the new state.  Each realm writes its initial state at the start time
 when it creates its output (Section~\ref{sec:mesh}).

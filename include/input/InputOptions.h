@@ -8,6 +8,7 @@
 #ifndef INPUT_OPTIONS_H
 #define INPUT_OPTIONS_H
 
+#include <limits>
 #include <map>
 #include <ostream>
 #include <string>
@@ -149,6 +150,7 @@ struct TimeIntegratorOptions
   int numSteps = 0;
   double timeStep = 0.0;  // the first step when adaptive
   bool adaptive = false;
+  double steadyStateNonlinearResidual = std::numeric_limits<double>::min();
   std::vector<std::string> realmNames;
 };
 

@@ -19,6 +19,7 @@ inline bool is_user_function(const std::string& dofName, const std::string& func
 {
   return (dofName == "temperature" && functionName == "steady_3d_thermal")
     || (dofName == "velocity" && functionName == "poiseuille_pipe")
+    || (dofName == "velocity" && functionName == "poiseuille_channel")
     || (dofName == "pressure" && functionName == "poiseuille_pipe");
 }
 

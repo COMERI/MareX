@@ -125,6 +125,12 @@ main()
   check_rejected(with("time_step: 1.0",
                       "time_step: 1.0\n      time_stepping_type: variable"),
                  "time_stepping_type must be fixed or adaptive");
+  check(mare::parse_input_string(
+          with("time_step: 1.0", "time_step: 1.0\n      steady_state_nonlinear_residual: 1.0e-7"))
+          .timeIntegrator.steadyStateNonlinearResidual == 1.0e-7, "steady-state residual");
+  check_rejected(with("time_step: 1.0",
+                      "time_step: 1.0\n      steady_state_nonlinear_residual: 0.0"),
+                 "steady_state_nonlinear_residual must be positive");
   check_rejected(with("time_step: 1.0",
                       "time_step: 1.0\n      time_stepping_type: adaptive"),
                  "adaptive requires a realm with time_step_control");
