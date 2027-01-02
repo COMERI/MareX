@@ -8,6 +8,7 @@
 #include "nso/AssembleMomentumNsoElemSolverAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumNsoIp.h"
 
 #include <Kokkos_Core.hpp>
@@ -116,20 +117,11 @@ void assemble_element_momentum_nso(
       double nodalDensity[nodesPerElement];
       double nodalVelocity[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto velocity = velocityData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityData, nodalVelocity});
 
       // Compute element geometry.
       Element::determinant(coordinates,

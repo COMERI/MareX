@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "advection/AssembleMomentumAdvectionScsElemAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MassFluxIp.h"
 #include "physics_helper/MomentumAdvectionIp.h"
 
@@ -126,27 +127,14 @@ void assemble_element_momentum_advection(
       double nodalPressure[nodesPerElement];
       double nodalGjpLagged[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto velocityLagged = velocityLaggedData.entity_values(nodes[node]);
-        auto gjp = dpdxLaggedData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-          nodalVelocityLagged[node * nDim + dim] = velocityLagged(c);
-          nodalGjpLagged[node * nDim + dim] = gjp(c);
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityData, nodalVelocity},
+        GatherField{velocityLaggedData, nodalVelocityLagged},
+        GatherField{pressureData, nodalPressure},
+        GatherField{dpdxLaggedData, nodalGjpLagged});
 
       // Compute element geometry.
       Element::determinant(coordinates,

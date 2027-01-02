@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "diffusion/AssembleMomentumDiffusionScsElemAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumDiffusionIp.h"
 
 #include "linear_system/LinearSystem.h"
@@ -117,27 +118,11 @@ void assemble_element_momentum_diffusion(
       double nodalVelocity[nodesPerElement * nDim];
       double nodalViscosity[nodesPerElement];
 
-      for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < Element::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        auto velocity =
-          velocityData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          nodalVelocity[node * nDim + dim] =
-            velocity(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalViscosity[node] =
-          viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<Element::nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{velocityData, nodalVelocity},
+        GatherField{viscosityData, nodalViscosity});
 
       // Compute element geometry.
       Element::determinant(coordinates,

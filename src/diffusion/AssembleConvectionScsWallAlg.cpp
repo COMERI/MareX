@@ -8,6 +8,7 @@
 #include "diffusion/AssembleConvectionScsWallAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -105,25 +106,12 @@ void assemble_face_convection(
       double nodalHeatTransferCoeff[nodesPerFace];
       double nodalReferenceTemperature[nodesPerFace];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalTemperature[node] =
-          temperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalHeatTransferCoeff[node] =
-          heatTransferCoeffData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalReferenceTemperature[node] =
-          referenceTemperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{temperatureData, nodalTemperature},
+        GatherField{heatTransferCoeffData, nodalHeatTransferCoeff},
+        GatherField{referenceTemperatureData, nodalReferenceTemperature});
 
       // Compute face geometry.
       FaceElement::determinant(coordinates,

@@ -8,6 +8,7 @@
 #include "advection/AssembleMomentumAdvectionFemOpenAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/OpenMassFluxBip.h"
 #include "simulation/TimeState.h"
 
@@ -88,15 +89,10 @@ void assemble_momentum_advection_fem_open(
       // Gather the element's nodal values.
       double nodalPressure[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-        }
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{pressureData, nodalPressure});
 
       // Gather the face's, in side order so the area vector points outward.
       double faceDensity[nodesPerFace];
@@ -107,27 +103,22 @@ void assemble_momentum_advection_fem_open(
       double faceTotalPressureFactor[nodesPerFace];
       double faceDpdxLagged[nodesPerFace * nDim];
 
+      stk::mesh::Entity faceNodes[nodesPerFace];
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-        const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto velocityLagged = velocityLaggedData.entity_values(nodes[node]);
-        auto openVelocityBc = openVelocityBcData.entity_values(nodes[node]);
-        auto dpdxLagged = dpdxLaggedData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          faceCoordinates(faceNode, dim) = coordinates(node, dim);
-          faceVelocity[faceNode * nDim + dim] = velocity(c);
-          faceVelocityLagged[faceNode * nDim + dim] = velocityLagged(c);
-          faceOpenVelocityBc[faceNode * nDim + dim] = openVelocityBc(c);
-          faceDpdxLagged[faceNode * nDim + dim] = dpdxLagged(c);
-        }
-        faceDensity[faceNode] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        facePressureBc[faceNode] =
-          pressureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        faceTotalPressureFactor[faceNode] =
-          totalPressureFactorData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceNodes[faceNode] =
+          nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
       }
+
+      gather<nodesPerFace>(
+        faceNodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{densityData, faceDensity},
+        GatherField{velocityData, faceVelocity},
+        GatherField{velocityLaggedData, faceVelocityLagged},
+        GatherField{openVelocityBcData, faceOpenVelocityBc},
+        GatherField{pressureBcData, facePressureBc},
+        GatherField{totalPressureFactorData, faceTotalPressureFactor},
+        GatherField{dpdxLaggedData, faceDpdxLagged});
 
       // Area vectors, and the element's derivatives at the face points.
       FaceElement::determinant(faceCoordinates, areaVec);

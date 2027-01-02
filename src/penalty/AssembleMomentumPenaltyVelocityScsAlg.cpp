@@ -8,6 +8,7 @@
 #include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -139,43 +140,38 @@ void assemble_penalty_velocity(
       // Gather element coordinates and velocity.
       double nodalVelocity[nodesPerElement * spatialDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        auto velocity =
-          velocityData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-          nodalVelocity[node * spatialDim + dim] =
-            velocity(stk::mesh::ComponentIdx(dim));
-        }
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{velocityData, nodalVelocity});
 
       // Face coordinates, viscosity, specified velocity and rho u of the mass
       // flow in side order, so the area vector points outward.
+      double faceDensity[nodesPerFace];
       double faceViscosity[nodesPerFace];
-      double faceRhoU[nodesPerFace * spatialDim];
       double faceVelocityBc[nodesPerFace * spatialDim];
+      double faceMassVelocityBc[nodesPerFace * spatialDim];
 
+      stk::mesh::Entity faceNodes[nodesPerFace];
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-        const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        auto velocityBc = velocityBcData.entity_values(nodes[node]);
-        auto massVelocityBc = massVelocityBcData.entity_values(nodes[node]);
-        const double density =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceNodes[faceNode] =
+          nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
+      }
+
+      gather<nodesPerFace>(
+        faceNodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{densityData, faceDensity},
+        GatherField{viscosityData, faceViscosity},
+        GatherField{velocityBcData, faceVelocityBc},
+        GatherField{massVelocityBcData, faceMassVelocityBc});
+
+      double faceRhoU[nodesPerFace * spatialDim];
+      for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
         for (int dim = 0; dim < spatialDim; ++dim) {
-          faceCoordinates(faceNode, dim) = coordinates(node, dim);
-          faceVelocityBc[faceNode * spatialDim + dim] =
-            velocityBc(stk::mesh::ComponentIdx(dim));
-          faceRhoU[faceNode * spatialDim + dim] =
-            density * massVelocityBc(stk::mesh::ComponentIdx(dim));
+          const int i = faceNode * spatialDim + dim;
+          faceRhoU[i] = faceDensity[faceNode] * faceMassVelocityBc[i];
         }
-        faceViscosity[faceNode] =
-          viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
       }
 
       // Face geometry and element gradients at the face integration points.

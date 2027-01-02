@@ -8,6 +8,7 @@
 #include "source/AssembleSteadyThermal3dSrcFemElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "user_function/SteadyThermal3dFunction.h"
 
 #include <Kokkos_Core.hpp>
@@ -65,13 +66,8 @@ void assemble_steady_thermal3d_src_fem_elem(
             static_cast<int>(elem));
 
       // Gather the element's nodal values.
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-        }
-      }
+      gather<nodesPerElement>(
+        nodes, GatherCoordinates{coordinatesData, coordinates});
 
       // Derivatives and the quadrature weight times det J.
       Element::grad_op(coordinates, dndx, detJWeight);

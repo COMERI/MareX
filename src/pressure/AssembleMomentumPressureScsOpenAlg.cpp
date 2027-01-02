@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureScsOpenAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/OpenPressureBip.h"
 
 #include <Kokkos_Core.hpp>
@@ -104,35 +105,17 @@ void assemble_open_momentum_pressure(
       // Gather face coordinates, density, lagged velocity and specified
       // pressure.
       double nodalDensity[nodesPerFace];
-      double nodalVelocityLagged[nodesPerFace][spatialDim];
+      double nodalVelocityLagged[nodesPerFace * spatialDim];
       double nodalPressureBc[nodesPerFace];
       double nodalTotalPressureFactor[nodesPerFace];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        auto velocityLagged =
-          velocityLaggedData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-          nodalVelocityLagged[node][dim] =
-            velocityLagged(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalPressureBc[node] =
-          pressureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalTotalPressureFactor[node] =
-          totalPressureFactorData.entity_values(nodes[node])(
-            stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityLaggedData, nodalVelocityLagged},
+        GatherField{pressureBcData, nodalPressureBc},
+        GatherField{totalPressureFactorData, nodalTotalPressureFactor});
 
       // Compute face geometry.
       FaceElement::determinant(coordinates,
@@ -155,7 +138,7 @@ void assemble_open_momentum_pressure(
           pBcBip += r * nodalPressureBc[ic];
           totalPressureFactorBip += r * nodalTotalPressureFactor[ic];
           for (int j = 0; j < spatialDim; ++j) {
-            uLaggedBip[j] += r * nodalVelocityLagged[ic][j];
+            uLaggedBip[j] += r * nodalVelocityLagged[ic * spatialDim + j];
           }
         }
 

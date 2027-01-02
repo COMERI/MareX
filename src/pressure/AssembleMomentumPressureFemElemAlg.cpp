@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureFemElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -67,15 +68,10 @@ void assemble_momentum_pressure_fem_elem(
       // Gather the element's nodal values.
       double nodalPressure[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-        }
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{pressureData, nodalPressure});
 
       // Derivatives and the quadrature weight times det J.
       Element::grad_op(coordinates, dndx, detJWeight);

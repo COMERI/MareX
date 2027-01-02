@@ -8,6 +8,7 @@
 #include "fused/AssembleMomentumTimeAdvDiffElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MassFluxIp.h"
 #include "physics_helper/MomentumAdvectionIp.h"
 #include "physics_helper/MomentumDiffusionIp.h"
@@ -163,32 +164,16 @@ void assemble_element_momentum_time_adv_diff(
       double nodalVelocityLagged[nodesPerElement * nDim];
       double nodalGjpLagged[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto velocityNp1 = velocityNp1Data.entity_values(nodes[node]);
-        auto velocityN = velocityNData.entity_values(nodes[node]);
-        auto velocityLagged = velocityLaggedData.entity_values(nodes[node]);
-        auto gjp = dpdxLaggedData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocityNp1[node * nDim + dim] = velocityNp1(c);
-          nodalVelocityN[node * nDim + dim] = velocityN(c);
-          nodalVelocityLagged[node * nDim + dim] = velocityLagged(c);
-          nodalGjpLagged[node * nDim + dim] = gjp(c);
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalViscosity[node] =
-          viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{viscosityData, nodalViscosity},
+        GatherField{pressureData, nodalPressure},
+        GatherField{velocityNp1Data, nodalVelocityNp1},
+        GatherField{velocityNData, nodalVelocityN},
+        GatherField{velocityLaggedData, nodalVelocityLagged},
+        GatherField{dpdxLaggedData, nodalGjpLagged});
 
       // Compute the SCS and SCV geometry.
       ScsElement::determinant(coordinates,

@@ -938,7 +938,7 @@ For each element:
 
 \begin{enumerate}
 \item obtain the element's nodes;
-\item gather coordinates, $1/V_i$ and $\phi$ at the nodes;
+\item gather coordinates, $V_i$ and $\phi$ at the nodes, and form $1/V_i$;
 \item compute \texttt{dndx} (\texttt{grad\_op}) and SCV volumes
 (\texttt{determinant});
 \item at each SCV point, form $\nabla\phi$ and add
@@ -1057,7 +1057,7 @@ gradient $\int_{V_i}\nabla\phi\,dV$.
 its parts for each supported topology and calls
 \texttt{execute\_element<Tet4Traits>}; the launcher uses
 \texttt{Tet4Traits::Scs}, the \texttt{Tet4SCSElement}.  Per element it gathers
-coordinates, $1/V_i$ and $\phi$, calls \texttt{determinant}, accumulates
+coordinates, $V_i$ and $\phi$, forms $1/V_i$, calls \texttt{determinant}, accumulates
 the interior term into a local array and adds that array to the nodal
 field with \texttt{Kokkos::atomic\_add}.  The SCS shape functions do not
 depend on the element and are filled once per thread.
@@ -2023,6 +2023,60 @@ fuse automatically from the term list: a fused algorithm is its own term
 name and its own class, like any other variant (no term lists or
 switches inside kernels).  What makes it cheap to write is that the
 per-integration-point physics is shared.
+
+\subsection{Gathering nodal data}\label{sec:gather}
+
+Every element and face algorithm copies the nodal fields it needs into
+arrays local to the element, in one loop over the nodes.  That loop is
+written once, in \texttt{include/physics\_helper/Gather.h}; an algorithm
+passes it a list, one entry per field:
+\begin{itemize}
+\item \texttt{GatherField\{data, nodal\}} copies a field into a flat array,
+component $c$ of node $n$ at $n \times \texttt{numComp} + c$.  The number of
+components is the array size over the number of nodes, so scalars and
+vectors are written alike.
+\item \texttt{GatherCoordinates\{data, coordinates\}} copies the coordinates
+into the view \texttt{(node, dim)} that the element calls read.
+\end{itemize}
+The list is only the arguments of the call: it is resolved at compile
+time and nothing is stored.  The fields an algorithm uses stay visible in
+its kernel, and so do the ones each physics helper takes.
+
+A face:element algorithm shows both uses.  The open boundary of
+continuity, \texttt{AssembleContinuityScsOpenAlg}, needs the whole
+element for the pressure gradient at the face, and the other fields on
+the face only:
+\begin{lstlisting}
+// Element: all nodes.
+gather<nodesPerElement>(
+  nodes,
+  GatherCoordinates{coordinatesData, coordinates},
+  GatherField{pressureData, nodalPressure});
+
+// The face's nodes in side order.
+stk::mesh::Entity faceNodes[nodesPerFace];
+for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
+  faceNodes[faceNode] =
+    nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
+}
+
+// Face: its nodes only.
+gather<nodesPerFace>(
+  faceNodes,
+  GatherCoordinates{coordinatesData, faceCoordinates},
+  GatherField{densityData, faceDensity},
+  GatherField{velocityData, faceVelocity},
+  GatherField{dpdxData, faceGjp},
+  GatherField{pressureBcData, facePressureBc},
+  GatherField{totalPressureFactorData, faceTotalPressureFactor});
+\end{lstlisting}
+Side order makes the face's area vector point out of the element.  An
+algorithm that needs the face alone gathers from the face's own nodes.
+
+\texttt{gather} only copies.  A value derived from the fields, such as
+$1/V_i$ in the nodal gradients or $\rho u_j$ at a wall or inflow, is
+formed from the gathered arrays right after the call.  Writing to the
+nodes (\texttt{Kokkos::atomic\_add}) stays in the algorithm.
 
 \subsection{Physics helpers}
 

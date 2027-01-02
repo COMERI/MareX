@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "post_processing/ComputeCourantReynoldsScsElemAlg.h"
+#include "physics_helper/Gather.h"
 #include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
@@ -52,20 +53,23 @@ void compute_element_courant_reynolds(
           .get_bucket(stk::topology::ELEM_RANK, bucketId)
           .get_nodes(static_cast<int>(elem));
 
-      // Gather coordinates, velocity and kinematic viscosity.
-      double coordinates[nodesPerElement][spatialDim];
-      double velocity[nodesPerElement][spatialDim];
-      double nu[nodesPerElement];
+      // Gather coordinates, velocity, density and viscosity.
+      double coordinates[nodesPerElement * spatialDim];
+      double velocity[nodesPerElement * spatialDim];
+      double density[nodesPerElement];
+      double viscosity[nodesPerElement];
 
+      gather<nodesPerElement>(
+        nodes,
+        GatherField{coordinatesData, coordinates},
+        GatherField{velocityData, velocity},
+        GatherField{densityData, density},
+        GatherField{viscosityData, viscosity});
+
+      // Kinematic viscosity.
+      double nu[nodesPerElement];
       for (int n = 0; n < nodesPerElement; ++n) {
-        auto coord = coordinatesData.entity_values(nodes[n]);
-        auto u = velocityData.entity_values(nodes[n]);
-        for (int d = 0; d < spatialDim; ++d) {
-          coordinates[n][d] = coord(stk::mesh::ComponentIdx(d));
-          velocity[n][d] = u(stk::mesh::ComponentIdx(d));
-        }
-        nu[n] = viscosityData.entity_values(nodes[n])(0_comp)
-          / densityData.entity_values(nodes[n])(0_comp);
+        nu[n] = viscosity[n] / density[n];
       }
 
       double courant = 0.0;
@@ -80,8 +84,10 @@ void compute_element_courant_reynolds(
           double udotx = 0.0;
           double dxSq = 0.0;
           for (int d = 0; d < spatialDim; ++d) {
-            const double dx = coordinates[nodeR][d] - coordinates[nodeL][d];
-            udotx += 0.5 * (velocity[nodeL][d] + velocity[nodeR][d]) * dx;
+            const int l = nodeL * spatialDim + d;
+            const int r = nodeR * spatialDim + d;
+            const double dx = coordinates[r] - coordinates[l];
+            udotx += 0.5 * (velocity[l] + velocity[r]) * dx;
             dxSq += dx * dx;
           }
           udotx = Kokkos::fabs(udotx);

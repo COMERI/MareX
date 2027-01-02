@@ -8,6 +8,7 @@
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/HeatCondTimeIp.h"
 #include "simulation/TimeState.h"
 
@@ -113,28 +114,13 @@ void assemble_element_time(
       double nodalTemperatureNp1[Element::nodesPerElement];
       double nodalTemperatureN[Element::nodesPerElement];
 
-      for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < Element::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalSpecificHeat[node] =
-          specificHeatData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalTemperatureNp1[node] =
-          temperatureNp1Data.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalTemperatureN[node] =
-          temperatureNData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<Element::nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{specificHeatData, nodalSpecificHeat},
+        GatherField{temperatureNp1Data, nodalTemperatureNp1},
+        GatherField{temperatureNData, nodalTemperatureN});
 
       // Compute the SCV volumes.
       Element::determinant(coordinates,

@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureScsElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumPressureIp.h"
 
 #include <Kokkos_Core.hpp>
@@ -102,17 +103,10 @@ void assemble_element_momentum_pressure(
       // Gather element coordinates and pressure.
       double nodalPressure[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          coordinates(node, dim) = coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{pressureData, nodalPressure});
 
       // Compute element geometry.
       Element::determinant(coordinates,

@@ -8,6 +8,7 @@
 #include "gradient/AssembleProjectedNodalGradFemElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -69,17 +70,11 @@ void assemble_projected_nodal_grad_fem_elem(
       double nodalScalarQ[nodesPerElement];
       double nodalGradient[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto gradient = gradientData.entity_values(nodes[node]);
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalGradient[node * nDim + dim] = gradient(c);
-        }
-        nodalScalarQ[node] =
-          scalarQData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{scalarQData, nodalScalarQ},
+        GatherField{gradientData, nodalGradient});
 
       // Derivatives and the quadrature weight times det J.
       Element::grad_op(coordinates, dndx, detJWeight);

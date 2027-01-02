@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "continuity/AssembleContinuityScsElemAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MassFluxIp.h"
 
 #include "linear_system/LinearSystem.h"
@@ -122,25 +123,13 @@ void assemble_element_continuity(
       double nodalPressure[nodesPerElement];
       double nodalGjp[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto gjp = dpdxData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-          nodalGjp[node * nDim + dim] = gjp(c);
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityData, nodalVelocity},
+        GatherField{pressureData, nodalPressure},
+        GatherField{dpdxData, nodalGjp});
 
       // Compute element geometry.
       Element::determinant(coordinates,
