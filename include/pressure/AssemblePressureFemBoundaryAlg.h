@@ -5,8 +5,8 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#ifndef ASSEMBLE_MOMENTUM_PRESSURE_FEM_BOUNDARY_ALG_H
-#define ASSEMBLE_MOMENTUM_PRESSURE_FEM_BOUNDARY_ALG_H
+#ifndef ASSEMBLE_PRESSURE_FEM_BOUNDARY_ALG_H
+#define ASSEMBLE_PRESSURE_FEM_BOUNDARY_ALG_H
 
 #include "algorithm/SolverAlgorithm.h"
 #include "algorithm/TopologyDispatch.h"
@@ -21,22 +21,23 @@ namespace mare{
 class LinearSystem;
 
 // Galerkin pressure at a boundary, Int w p n_i dS with a nodal field as p,
-// explicit: rhs only. It also closes the projected nodal gradient.
-class AssembleMomentumPressureFemBoundaryAlg
+// explicit: rhs only.
+// Used by both momentum and the projected nodal pressure gradient.
+class AssemblePressureFemBoundaryAlg
   : public TopologyDispatch<
-      AssembleMomentumPressureFemBoundaryAlg,
+      AssemblePressureFemBoundaryAlg,
       SolverAlgorithm>
 {
 public:
 
-  AssembleMomentumPressureFemBoundaryAlg(
+  AssemblePressureFemBoundaryAlg(
     stk::mesh::BulkData& bulk,
     stk::mesh::Part* part,
     LinearSystem& linsys,
     stk::mesh::Field<double>& coordinates,
     stk::mesh::Field<double>& pressure);
 
-  ~AssembleMomentumPressureFemBoundaryAlg() = default;
+  ~AssemblePressureFemBoundaryAlg() = default;
 
   void initialize_connectivity() override;
 

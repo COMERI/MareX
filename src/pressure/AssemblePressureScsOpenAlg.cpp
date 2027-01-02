@@ -5,7 +5,7 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#include "pressure/AssembleMomentumPressureScsOpenAlg.h"
+#include "pressure/AssemblePressureScsOpenAlg.h"
 
 #include "linear_system/LinearSystem.h"
 #include "physics_helper/Gather.h"
@@ -34,7 +34,7 @@ void assemble_open_momentum_pressure(
   const stk::mesh::NgpMesh& ngpMesh,
   const auto& coordinatesData,
   const auto& densityData,
-  const auto& velocityLaggedData,
+  const auto& velocityData,
   const auto& pressureBcData,
   const auto& totalPressureFactorData,
   const auto& linsys,
@@ -102,10 +102,10 @@ void assemble_open_momentum_pressure(
           .get_nodes(
             static_cast<int>(face));
 
-      // Gather face coordinates, density, lagged velocity and specified
+      // Gather face coordinates, density, velocity and specified
       // pressure.
       double nodalDensity[nodesPerFace];
-      double nodalVelocityLagged[nodesPerFace * spatialDim];
+      double nodalVelocity[nodesPerFace * spatialDim];
       double nodalPressureBc[nodesPerFace];
       double nodalTotalPressureFactor[nodesPerFace];
 
@@ -113,7 +113,7 @@ void assemble_open_momentum_pressure(
         nodes,
         GatherCoordinates{coordinatesData, coordinates},
         GatherField{densityData, nodalDensity},
-        GatherField{velocityLaggedData, nodalVelocityLagged},
+        GatherField{velocityData, nodalVelocity},
         GatherField{pressureBcData, nodalPressureBc},
         GatherField{totalPressureFactorData, nodalTotalPressureFactor});
 
@@ -121,15 +121,16 @@ void assemble_open_momentum_pressure(
       FaceElement::determinant(coordinates,
                                areaVec);
 
-      // Face residual, spatialDim rows per node; the pressure adds no lhs.
-      constexpr int numRows = nodesPerFace * spatialDim;
+      // Face residual, numDof rows per node; the pressure adds no lhs.
+      constexpr int numDof = spatialDim;
+      constexpr int numRows = nodesPerFace * numDof;
       double rhs[numRows] = {};
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
-        // Density, lagged velocity and specified pressure at the ip.
+        // Density, velocity and specified pressure at the ip.
         double rhoBip = 0.0;
-        double uLaggedBip[spatialDim] = {};
+        double uBip[spatialDim] = {};
         double pBcBip = 0.0;
         double totalPressureFactorBip = 0.0;
         for (int ic = 0; ic < nodesPerFace; ++ic) {
@@ -138,7 +139,7 @@ void assemble_open_momentum_pressure(
           pBcBip += r * nodalPressureBc[ic];
           totalPressureFactorBip += r * nodalTotalPressureFactor[ic];
           for (int j = 0; j < spatialDim; ++j) {
-            uLaggedBip[j] += r * nodalVelocityLagged[ic * spatialDim + j];
+            uBip[j] += r * nodalVelocity[ic * spatialDim + j];
           }
         }
 
@@ -156,35 +157,35 @@ void assemble_open_momentum_pressure(
 
           // Static, or total where the flow enters if requested.
           const double pOpenBip = open_pressure_bip<spatialDim>(
-            pBcBip, totalPressureFactorBip, rhoBip, uLaggedBip, outwardArea);
+            pBcBip, totalPressureFactorBip, rhoBip, uBip, outwardArea);
 
           for (int i = 0; i < spatialDim; ++i) {
-            rhs[nearestNode * spatialDim + i] -= pOpenBip * areaVec(ip, s, i);
+            rhs[nearestNode * numDof + i] -= pOpenBip * areaVec(ip, s, i);
           }
         }
       }
 
       // Explicit term: right-hand side only, no matrix entries.
-      linsys.template sum_into_rhs<nodesPerFace, spatialDim>(nodes, rhs);
+      linsys.template sum_into_rhs<nodesPerFace, numDof>(nodes, rhs);
     });
 }
 
 } // namespace
 
-AssembleMomentumPressureScsOpenAlg::
-AssembleMomentumPressureScsOpenAlg(
+AssemblePressureScsOpenAlg::
+AssemblePressureScsOpenAlg(
   stk::mesh::BulkData& bulk,
   stk::mesh::Part* part,
   LinearSystem& linsys,
   stk::mesh::Field<double>& coordinates,
   stk::mesh::Field<double>& density,
-  stk::mesh::Field<double>& velocityLagged,
+  stk::mesh::Field<double>& velocity,
   stk::mesh::Field<double>& pressureBc,
   stk::mesh::Field<double>& totalPressureFactor)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
     density_(density),
-    velocityLagged_(velocityLagged),
+    velocity_(velocity),
     pressureBc_(pressureBc),
     totalPressureFactor_(totalPressureFactor)
 {
@@ -192,20 +193,20 @@ AssembleMomentumPressureScsOpenAlg(
 }
 
 void
-AssembleMomentumPressureScsOpenAlg::initialize_connectivity()
+AssemblePressureScsOpenAlg::initialize_connectivity()
 {
   linsys_.build_face_to_node_graph(partVec_);
 }
 
 void
-AssembleMomentumPressureScsOpenAlg::execute()
+AssemblePressureScsOpenAlg::execute()
 {
   dispatch_face();
 }
 
 template <typename Traits>
 void
-AssembleMomentumPressureScsOpenAlg::execute_face(
+AssemblePressureScsOpenAlg::execute_face(
   const stk::mesh::Selector& selector)
 {
   using FaceElement = typename Traits::Scs;
@@ -224,8 +225,8 @@ AssembleMomentumPressureScsOpenAlg::execute_face(
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto velocityLaggedData =
-    velocityLagged_.data<
+  auto velocityData =
+    velocity_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
@@ -277,7 +278,7 @@ AssembleMomentumPressureScsOpenAlg::execute_face(
         ngpMesh,
         coordinatesData,
         densityData,
-        velocityLaggedData,
+        velocityData,
         pressureBcData,
         totalPressureFactorData,
         linsysHandle,

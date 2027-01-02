@@ -5,8 +5,8 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#ifndef ASSEMBLE_MOMENTUM_PRESSURE_SCS_OPEN_ALG_H
-#define ASSEMBLE_MOMENTUM_PRESSURE_SCS_OPEN_ALG_H
+#ifndef ASSEMBLE_PRESSURE_SCS_OPEN_ALG_H
+#define ASSEMBLE_PRESSURE_SCS_OPEN_ALG_H
 
 #include "algorithm/SolverAlgorithm.h"
 #include "algorithm/TopologyDispatch.h"
@@ -24,25 +24,25 @@ class LinearSystem;
 // form into the 3x3 block system. p_bip is the open pressure from
 // open_pressure_bip: the specified one (pressure_bc), or where fluid is
 // entrained and open_total_pressure_factor is 1, the static part of a total
-// pressure, from the lagged velocity as in continuity's mass flow. It is
-// explicit (right-hand side only); the flux goes to the node that owns the
-// point.
-class AssembleMomentumPressureScsOpenAlg
-  : public TopologyDispatch<AssembleMomentumPressureScsOpenAlg, SolverAlgorithm>
+// pressure, from the velocity continuity used. It is explicit (right-hand side
+// only); the flux goes to the node that owns the point.
+// Used by both momentum and the projected nodal pressure gradient.
+class AssemblePressureScsOpenAlg
+  : public TopologyDispatch<AssemblePressureScsOpenAlg, SolverAlgorithm>
 {
 public:
 
-  AssembleMomentumPressureScsOpenAlg(
+  AssemblePressureScsOpenAlg(
     stk::mesh::BulkData& bulk,
     stk::mesh::Part* part,
     LinearSystem& linsys,
     stk::mesh::Field<double>& coordinates,
     stk::mesh::Field<double>& density,
-    stk::mesh::Field<double>& velocityLagged,
+    stk::mesh::Field<double>& velocity,
     stk::mesh::Field<double>& pressureBc,
     stk::mesh::Field<double>& totalPressureFactor);
 
-  ~AssembleMomentumPressureScsOpenAlg() = default;
+  ~AssemblePressureScsOpenAlg() = default;
 
   void initialize_connectivity() override;
 
@@ -59,7 +59,7 @@ private:
 
   stk::mesh::Field<double>& density_;
 
-  stk::mesh::Field<double>& velocityLagged_;
+  stk::mesh::Field<double>& velocity_;
 
   stk::mesh::Field<double>& pressureBc_;
 

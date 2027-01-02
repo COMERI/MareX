@@ -5,8 +5,8 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#ifndef ASSEMBLE_MOMENTUM_PRESSURE_SCS_BOUNDARY_ALG_H
-#define ASSEMBLE_MOMENTUM_PRESSURE_SCS_BOUNDARY_ALG_H
+#ifndef ASSEMBLE_PRESSURE_FEM_OPEN_ALG_H
+#define ASSEMBLE_PRESSURE_FEM_OPEN_ALG_H
 
 #include "algorithm/SolverAlgorithm.h"
 #include "algorithm/TopologyDispatch.h"
@@ -20,24 +20,27 @@ namespace mare{
 
 class LinearSystem;
 
-// Pressure flux of momentum, p_bip A_i, on boundary faces whose pressure is the
-// nodal pressure itself (walls, inflows, symmetry planes), in residual form
-// into the 3x3 block system. The pressure is interpolated to each face
-// integration point and is explicit (right-hand side only); the flux goes to
-// the node that owns the point.
-class AssembleMomentumPressureScsBoundaryAlg
-  : public TopologyDispatch<AssembleMomentumPressureScsBoundaryAlg, SolverAlgorithm>
+// Galerkin pressure at an open boundary, Int w p_open n_i dS with p_open from
+// open_pressure_bip, explicit: rhs only.
+// Used by both momentum and the projected nodal pressure gradient.
+class AssemblePressureFemOpenAlg
+  : public TopologyDispatch<
+      AssemblePressureFemOpenAlg,
+      SolverAlgorithm>
 {
 public:
 
-  AssembleMomentumPressureScsBoundaryAlg(
+  AssemblePressureFemOpenAlg(
     stk::mesh::BulkData& bulk,
     stk::mesh::Part* part,
     LinearSystem& linsys,
     stk::mesh::Field<double>& coordinates,
-    stk::mesh::Field<double>& pressure);
+    stk::mesh::Field<double>& density,
+    stk::mesh::Field<double>& velocity,
+    stk::mesh::Field<double>& pressureBc,
+    stk::mesh::Field<double>& totalPressureFactor);
 
-  ~AssembleMomentumPressureScsBoundaryAlg() = default;
+  ~AssemblePressureFemOpenAlg() = default;
 
   void initialize_connectivity() override;
 
@@ -52,7 +55,13 @@ private:
 
   stk::mesh::Field<double>& coordinates_;
 
-  stk::mesh::Field<double>& pressure_;
+  stk::mesh::Field<double>& density_;
+
+  stk::mesh::Field<double>& velocity_;
+
+  stk::mesh::Field<double>& pressureBc_;
+
+  stk::mesh::Field<double>& totalPressureFactor_;
 };
 
 } // namespace mare

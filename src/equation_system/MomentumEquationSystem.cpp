@@ -27,12 +27,12 @@
 #include "nso/AssembleMomentumNsoFemElemAlg.h"
 #include "penalty/AssembleMomentumPenaltyVelocityFemAlg.h"
 #include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
-#include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureFemElemAlg.h"
-#include "pressure/AssembleMomentumPressureFemOpenAlg.h"
-#include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureScsElemAlg.h"
-#include "pressure/AssembleMomentumPressureScsOpenAlg.h"
+#include "pressure/AssemblePressureFemBoundaryAlg.h"
+#include "pressure/AssemblePressureFemOpenAlg.h"
+#include "pressure/AssemblePressureScsBoundaryAlg.h"
+#include "pressure/AssemblePressureScsOpenAlg.h"
 #include "simulation/Realm.h"
 #include "source/AssembleMomentumBodyForceScvElemAlg.h"
 #include "time/AssembleMomentumTimeScvElemAlg.h"
@@ -368,11 +368,11 @@ MomentumEquationSystem::register_wall_bc(
   // Pressure p A_i, with the solution's pressure.
   if (pressure_) {
     if (realm_.options().useFem) {
-      driver_->add_algorithm<AssembleMomentumPressureFemBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureFemBoundaryAlg>(
         WALL, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
     else {
-      driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureScsBoundaryAlg>(
         WALL, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
   }
@@ -426,13 +426,13 @@ MomentumEquationSystem::register_open_bc(
   // Pressure p A_i, with the specified open pressure.
   if (pressure_) {
     if (realm_.options().useFem) {
-      driver_->add_algorithm<AssembleMomentumPressureFemOpenAlg>(
+      driver_->add_algorithm<AssemblePressureFemOpenAlg>(
         OPEN, part, realm_.coordinates(), *density_, *velocityLagged_,
         realm_field(realm_, "pressure_bc"),
         realm_field(realm_, "open_total_pressure_factor"));
     }
     else {
-      driver_->add_algorithm<AssembleMomentumPressureScsOpenAlg>(
+      driver_->add_algorithm<AssemblePressureScsOpenAlg>(
         OPEN, part, realm_.coordinates(), *density_, *velocityLagged_,
         realm_field(realm_, "pressure_bc"),
         realm_field(realm_, "open_total_pressure_factor"));
@@ -486,11 +486,11 @@ MomentumEquationSystem::register_inflow_bc(
   // Pressure p A_i, with the solution's pressure.
   if (pressure_) {
     if (realm_.options().useFem) {
-      driver_->add_algorithm<AssembleMomentumPressureFemBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureFemBoundaryAlg>(
         INFLOW, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
     else {
-      driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureScsBoundaryAlg>(
         INFLOW, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
   }
@@ -517,11 +517,11 @@ MomentumEquationSystem::register_symmetry_bc(
   // Pressure p A_i, with the solution's pressure.
   if (pressure_) {
     if (realm_.options().useFem) {
-      driver_->add_algorithm<AssembleMomentumPressureFemBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureFemBoundaryAlg>(
         SYMMETRY, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
     else {
-      driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      driver_->add_algorithm<AssemblePressureScsBoundaryAlg>(
         SYMMETRY, part, realm_.coordinates(), realm_field(realm_, "pressure"));
     }
   }

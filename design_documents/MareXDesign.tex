@@ -2338,7 +2338,7 @@ two directions of flow; $p_{\mathrm{bip}}$ enters in three places:
 p_{\mathrm{bip}})$ (Section~\ref{sec:lowmach});
 \item the boundary closure of the projected gradient, $p_{\mathrm{bip}}A_j$;
 \item the pressure flux in momentum, $p_{\mathrm{bip}}A_i$
-(\texttt{AssembleMomentumPressureScsOpenAlg}).
+(\texttt{AssemblePressureScsOpenAlg}).
 \end{itemize}
 \begin{figure}[htb]
 \centering
@@ -2634,13 +2634,13 @@ mesh, so Jacobi with \texttt{keep} is enough.  The interior algorithm is
 \texttt{AssembleProjectedNodalGradElemSolverAlg}; the boundary terms are
 right-hand side only.  There is no Dirichlet condition.
 
-The system is not tied to pressure: it takes the names of the scalar and of
-its gradient, and the system that owns it gives, for each type of boundary
-condition, the nodal field that closes the surface integral
-(\texttt{set\_data\_map}).  Continuity maps walls, inflows and symmetry planes
-to \texttt{pressure} and open boundaries to \texttt{pressure\_bc}.  A missing
-entry throws.  \texttt{use\_total\_pressure} throws with the consistent mass,
-because the open pressure is then not a nodal field (Section~\ref{sec:open}).
+The system takes the names of the scalar and of its gradient, and the system
+that owns it gives the nodal field that closes the surface integral at walls,
+inflows and symmetry planes (\texttt{set\_data\_map}; a missing entry throws).
+Continuity maps all three to \texttt{pressure}.  Open boundaries use the
+momentum open-pressure algorithm on this system, so the closure is
+$p_{\mathrm{bip}}A_j$ with the current velocity, static or total
+(Section~\ref{sec:open}).
 
 \subsection{Momentum advection}
 
@@ -2727,9 +2727,9 @@ interior and on every boundary.
 Location & Algorithm that adds $p\,A_i$ & Pressure used \\
 \midrule
 interior & \texttt{AssembleMomentumPressureScsElemAlg} & \texttt{pressure} \\
-wall, inflow, symmetry & \texttt{AssembleMomentumPressureScsBoundaryAlg} &
+wall, inflow, symmetry & \texttt{AssemblePressureScsBoundaryAlg} &
 \texttt{pressure} \\
-open & \texttt{AssembleMomentumPressureScsOpenAlg} &
+open & \texttt{AssemblePressureScsOpenAlg} &
 $p_{\mathrm{open}}$ (from \texttt{pressure\_bc}) \\
 \bottomrule
 \end{tabular}
@@ -4459,7 +4459,7 @@ transfers between realms (Section~\ref{sec:eqsys}).
 \item \textbf{Open pressure as a field.}  One algorithm that computes the
 boundary pressure, the total pressure included, before the first step and
 after each continuity solve, would give every user of the open pressure the
-same value and allow a total pressure with the consistent-mass $G p$.
+same value.
 \item \textbf{Consistent-mass $G p$ and NSO.}  On Tet10 the consistent-mass
 duct approaches its steady state much more slowly than the lumped one (residual
 $10^{-8}$ against $10^{-12}$ after 70 steps), and the runs with NSO level off

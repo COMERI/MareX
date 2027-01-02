@@ -5,7 +5,7 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
+#include "pressure/AssemblePressureScsBoundaryAlg.h"
 
 #include "linear_system/LinearSystem.h"
 #include "physics_helper/Gather.h"
@@ -110,8 +110,9 @@ void assemble_boundary_momentum_pressure(
       FaceElement::determinant(coordinates,
                                areaVec);
 
-      // Face residual, spatialDim rows per node; the pressure adds no lhs.
-      constexpr int numRows = nodesPerFace * spatialDim;
+      // Face residual, numDof rows per node; the pressure adds no lhs.
+      constexpr int numDof = spatialDim;
+      constexpr int numRows = nodesPerFace * numDof;
       double rhs[numRows] = {};
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
@@ -127,20 +128,20 @@ void assemble_boundary_momentum_pressure(
           const int nearestNode = FaceElement::ip_node(ip, s);
 
           for (int i = 0; i < spatialDim; ++i) {
-            rhs[nearestNode * spatialDim + i] -= pressureBip * areaVec(ip, s, i);
+            rhs[nearestNode * numDof + i] -= pressureBip * areaVec(ip, s, i);
           }
         }
       }
 
       // Explicit term: right-hand side only, no matrix entries.
-      linsys.template sum_into_rhs<nodesPerFace, spatialDim>(nodes, rhs);
+      linsys.template sum_into_rhs<nodesPerFace, numDof>(nodes, rhs);
     });
 }
 
 } // namespace
 
-AssembleMomentumPressureScsBoundaryAlg::
-AssembleMomentumPressureScsBoundaryAlg(
+AssemblePressureScsBoundaryAlg::
+AssemblePressureScsBoundaryAlg(
   stk::mesh::BulkData& bulk,
   stk::mesh::Part* part,
   LinearSystem& linsys,
@@ -154,20 +155,20 @@ AssembleMomentumPressureScsBoundaryAlg(
 }
 
 void
-AssembleMomentumPressureScsBoundaryAlg::initialize_connectivity()
+AssemblePressureScsBoundaryAlg::initialize_connectivity()
 {
   linsys_.build_face_to_node_graph(partVec_);
 }
 
 void
-AssembleMomentumPressureScsBoundaryAlg::execute()
+AssemblePressureScsBoundaryAlg::execute()
 {
   dispatch_face();
 }
 
 template <typename Traits>
 void
-AssembleMomentumPressureScsBoundaryAlg::execute_face(
+AssemblePressureScsBoundaryAlg::execute_face(
   const stk::mesh::Selector& selector)
 {
   using FaceElement = typename Traits::Scs;
