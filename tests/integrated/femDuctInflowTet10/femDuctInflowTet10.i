@@ -83,7 +83,7 @@ realms:
       options:
 
       - pde_contributions:
-          velocity: [time_advection_diffusion, pressure]
+          velocity: [time_advection_diffusion, advection_pstab, pressure]
           pressure: [advection]
 
       - consistent_mass_matrix_png:

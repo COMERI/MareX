@@ -10,17 +10,17 @@
 #include "algorithm/AlgorithmType.h"
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/ConstantBoundaryData.h"
+#include "continuity/AssembleContinuityFemElemAlg.h"
+#include "continuity/AssembleContinuityFemInflowAlg.h"
 #include "continuity/AssembleContinuityScsElemAlg.h"
 #include "continuity/AssembleContinuityScsInflowAlg.h"
 #include "equation_system/ProjectedNodalGradientEquationSystem.h"
-#include "fem/AssembleContinuityFemElemAlg.h"
-#include "fem/AssembleContinuityFemInflowAlg.h"
-#include "fem/AssembleContinuityFemOpenAlg.h"
-#include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "gradient/ComputeNodalGradPressureScsOpenAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
 #include "gradient/ComputeNodalGradScalarScsElemAlg.h"
+#include "penalty/AssembleContinuityFemOpenAlg.h"
+#include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "simulation/Realm.h"
 
 #include <Kokkos_Core.hpp>
@@ -71,11 +71,6 @@ ContinuityEquationSystem::ContinuityEquationSystem(
   if (!realm_.linear_solver("pressure").useMueLu) {
     throw std::runtime_error(
       "Continuity " + name() + ": the pressure linear solver must use muelu");
-  }
-
-  if (realm_.options().useFem && !realm_.options().consistentMassPressureGradient) {
-    throw std::runtime_error(
-      "Continuity " + name() + ": use_fem needs consistent_mass_matrix_png for pressure");
   }
 
   if (realm_.options().consistentMassPressureGradient) {
@@ -200,7 +195,14 @@ ContinuityEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
     }
   }
 
-  // Projected nodal gradient; interior SCS contribution.
+  if (realm_.options().useFem && !pngEqs_ && part->topology() == stk::topology::TET_10) {
+    throw std::runtime_error(
+      "Continuity " + name()
+      + ": a Galerkin Tet10 block needs consistent_mass_matrix_png for pressure");
+  }
+
+  // Projected nodal gradient; interior SCS contribution. Lumped, the Tet4
+  // control-volume and Galerkin gradients are the same.
   if (pngEqs_) {
     pngEqs_->register_interior_algorithm(part);
   }

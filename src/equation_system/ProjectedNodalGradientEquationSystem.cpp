@@ -8,9 +8,9 @@
 #include "equation_system/ProjectedNodalGradientEquationSystem.h"
 
 #include "algorithm/SolverAlgDriver.h"
-#include "fem/AssembleMomentumPressureFemBoundaryAlg.h"
-#include "fem/AssembleProjectedNodalGradFemElemAlg.h"
 #include "gradient/AssembleProjectedNodalGradElemSolverAlg.h"
+#include "gradient/AssembleProjectedNodalGradFemElemAlg.h"
+#include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 #include "simulation/Realm.h"
 

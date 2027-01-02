@@ -12,9 +12,9 @@
 
 namespace mare{
 
-// Galerkin w rho du_i/dt (backward Euler, consistent mass) at one quadrature
-// point, added to the element lhs and rhs (row node i, component a at
-// i spatialDim + a).
+// Galerkin w rho du_i/dt (backward Euler) at one quadrature point, added to the
+// element lhs and rhs (row node i, component a at i spatialDim + a); the
+// shape-function table decides lumped (shifted) or consistent.
 template <typename Element, typename ShapeFcnView, typename DetJWeightView>
 KOKKOS_INLINE_FUNCTION
 void momentum_time_fem_ip(

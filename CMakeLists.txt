@@ -115,21 +115,23 @@ set(APP_SOURCES
     src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
     src/source/AssembleMomentumBodyForceScvElemAlg.cpp
-    src/fem/AssembleDiffusionFemElemAlg.cpp
-    src/fem/AssembleSteadyThermal3dSrcFemElemAlg.cpp
-    src/fem/AssembleDiffusionFemPenaltyWallAlg.cpp
-    src/fem/AssembleMomentumTimeAdvDiffFemElemAlg.cpp
-    src/fem/AssembleMomentumPressureFemElemAlg.cpp
-    src/fem/AssembleContinuityFemElemAlg.cpp
-    src/fem/AssembleProjectedNodalGradFemElemAlg.cpp
-    src/fem/AssembleMomentumPressureFemBoundaryAlg.cpp
-    src/fem/AssembleMomentumPressureFemOpenAlg.cpp
-    src/fem/AssembleContinuityFemInflowAlg.cpp
-    src/fem/AssembleMomentumPenaltyVelocityFemAlg.cpp
-    src/fem/AssembleMomentumFemSymmetryAlg.cpp
-    src/fem/AssembleMomentumDiffusionFemOpenAlg.cpp
-    src/fem/AssembleMomentumAdvectionFemOpenAlg.cpp
-    src/fem/AssembleContinuityFemOpenAlg.cpp
+    src/diffusion/AssembleDiffusionFemElemAlg.cpp
+    src/source/AssembleSteadyThermal3dSrcFemElemAlg.cpp
+    src/penalty/AssembleDiffusionFemPenaltyWallAlg.cpp
+    src/fused/AssembleMomentumTimeAdvDiffFemElemAlg.cpp
+    src/pressure/AssembleMomentumPressureFemElemAlg.cpp
+    src/continuity/AssembleContinuityFemElemAlg.cpp
+    src/gradient/AssembleProjectedNodalGradFemElemAlg.cpp
+    src/pressure/AssembleMomentumPressureFemBoundaryAlg.cpp
+    src/pressure/AssembleMomentumPressureFemOpenAlg.cpp
+    src/continuity/AssembleContinuityFemInflowAlg.cpp
+    src/penalty/AssembleMomentumPenaltyVelocityFemAlg.cpp
+    src/diffusion/AssembleMomentumFemSymmetryAlg.cpp
+    src/diffusion/AssembleMomentumDiffusionFemOpenAlg.cpp
+    src/advection/AssembleMomentumAdvectionFemOpenAlg.cpp
+    src/advection/AssembleMomentumPstabFemElemAlg.cpp
+    src/nso/AssembleMomentumNsoFemElemAlg.cpp
+    src/penalty/AssembleContinuityFemOpenAlg.cpp
     src/user_function/NodalUserFunction.cpp
     src/post_processing/ComputeCourantReynoldsScsElemAlg.cpp
     src/post_processing/SolutionNormPostProcessing.cpp
@@ -391,7 +393,9 @@ add_mare_convergence_test(cvfemHCMMSConvTet4 cvfemHCMMSConvergence 4 1.0e-8 1.8
 add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
 
-# the same with the Galerkin FEM algorithms (Tet10)
+# the same with the Galerkin FEM algorithms
+add_mare_convergence_test(femHCMMSConvTet4 femHCMMSConvergence 4 1.0e-8 1.8
+    cube_tet4_8_perturbed cube_tet4_16_perturbed cube_tet4_32_perturbed)
 add_mare_convergence_test(femHCMMSConvTet10 femHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
 
@@ -404,9 +408,14 @@ add_mare_regression_test(cvfemDuctInflowTet10 4 1.0e-10)
 # operator, 15 steps
 add_mare_regression_test(cvfemDuctInflowHighReTet10 4 1.0e-10)
 
-# the duct with the Galerkin FEM algorithms at 10 times the Reynolds number, no
-# nonlinear stabilization operator, 30 steps
+# the duct with the Galerkin FEM algorithms at 10 times the Reynolds number, 30
+# steps; Tet4 with lumped mass matrices
+add_mare_regression_test(femDuctInflowTet4 4 1.0e-10)
 add_mare_regression_test(femDuctInflowTet10 4 1.0e-10)
+
+# the same at 100 times the Reynolds number, with the nonlinear stabilization
+# operator, 15 steps
+add_mare_regression_test(femDuctInflowHighReTet10 4 1.0e-10)
 
 # low-Mach pipe, uniform inflow to an open boundary, to steady state (100
 # steps): error of the developed profile at the outlet

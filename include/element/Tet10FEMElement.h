@@ -139,6 +139,15 @@ struct Tet10FEMElement
     }
   }
 
+  // The same table: a Tet10 mass matrix is not lumped (its row sums are negative at
+  // the vertices).
+  KOKKOS_FUNCTION
+  static void shifted_shape_fcn(
+    const ShapeFcnView& shapeFcn)
+  {
+    shape_fcn(shapeFcn);
+  }
+
   // Shape-function derivatives dndx(ip, node, dim), and the quadrature weight times
   // det J, at the integration points.
   KOKKOS_FUNCTION
@@ -207,6 +216,27 @@ struct Tet10FEMElement
       {0, 2, 1, 6, 5, 4}};
 
     return sideNodes[faceOrdinal][faceNode];
+  }
+
+  // Node locations in the reference tet.
+  KOKKOS_FUNCTION
+  static double node_location(
+    const int node,
+    const int dim)
+  {
+    const double location[nodesPerElement][spatialDim] = {
+      {0.0, 0.0, 0.0},
+      {1.0, 0.0, 0.0},
+      {0.0, 1.0, 0.0},
+      {0.0, 0.0, 1.0},
+      {0.5, 0.0, 0.0},
+      {0.5, 0.5, 0.0},
+      {0.0, 0.5, 0.0},
+      {0.0, 0.0, 0.5},
+      {0.5, 0.0, 0.5},
+      {0.0, 0.5, 0.5}};
+
+    return location[node][dim];
   }
 
   // Integration-point locations in the reference tet.

@@ -10,6 +10,8 @@
 
 #include "element/CVFEMElementTraits.h"
 #include "element/Tet10FEMElement.h"
+#include "element/Tet4FEMElement.h"
+#include "element/Tri3FEMElement.h"
 #include "element/Tri6FEMElement.h"
 
 #include <stk_topology/topology.hpp>
@@ -30,6 +32,7 @@ struct Tet4Traits
   static constexpr stk::topology::topology_t topo = stk::topology::TET_4;
   using Scs = cvfem::Tet4SCSElement;
   using Scv = cvfem::Tet4SCVElement;
+  using Fem = fem::Tet4FEMElement;
 };
 
 struct Tet10Traits
@@ -44,6 +47,7 @@ struct Tri3Traits
 {
   static constexpr stk::topology::topology_t topo = stk::topology::TRI_3;
   using Scs = cvfem::Tri3SCSElement;
+  using Fem = fem::Tri3FEMElement;
 };
 
 struct Tri6Traits
@@ -73,22 +77,6 @@ using SupportedFaceElements =
   TopologyList<
     FaceElementPair<Tri3Traits, Tet4Traits>,
     FaceElementPair<Tri6Traits, Tet10Traits>>;
-
-// The lists an algorithm is dispatched over: control-volume algorithms and Galerkin
-// FEM algorithms.
-struct CvfemTopologies
-{
-  using Elements = SupportedElements;
-  using Faces = SupportedFaces;
-  using FaceElements = SupportedFaceElements;
-};
-
-struct FemTopologies
-{
-  using Elements = TopologyList<Tet10Traits>;
-  using Faces = TopologyList<Tri6Traits>;
-  using FaceElements = TopologyList<FaceElementPair<Tri6Traits, Tet10Traits>>;
-};
 
 template <typename... Traits>
 int num_face_integration_points(

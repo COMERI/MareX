@@ -7,27 +7,29 @@
 
 #include "equation_system/MomentumEquationSystem.h"
 
+#include "advection/AssembleMomentumAdvectionFemOpenAlg.h"
 #include "advection/AssembleMomentumAdvectionScsElemAlg.h"
 #include "advection/AssembleMomentumAdvectionScsOpenAlg.h"
+#include "advection/AssembleMomentumPstabFemElemAlg.h"
 #include "algorithm/AlgorithmType.h"
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/ConstantBoundaryData.h"
 #include "boundary_data/UserFunctionBoundaryData.h"
+#include "diffusion/AssembleMomentumDiffusionFemOpenAlg.h"
 #include "diffusion/AssembleMomentumDiffusionScsElemAlg.h"
 #include "diffusion/AssembleMomentumDiffusionScsOpenAlg.h"
+#include "diffusion/AssembleMomentumFemSymmetryAlg.h"
 #include "diffusion/AssembleMomentumScsSymmetryAlg.h"
 #include "env/MareXEnv.h"
-#include "fem/AssembleMomentumAdvectionFemOpenAlg.h"
-#include "fem/AssembleMomentumDiffusionFemOpenAlg.h"
-#include "fem/AssembleMomentumFemSymmetryAlg.h"
-#include "fem/AssembleMomentumPenaltyVelocityFemAlg.h"
-#include "fem/AssembleMomentumPressureFemBoundaryAlg.h"
-#include "fem/AssembleMomentumPressureFemElemAlg.h"
-#include "fem/AssembleMomentumPressureFemOpenAlg.h"
-#include "fem/AssembleMomentumTimeAdvDiffFemElemAlg.h"
 #include "fused/AssembleMomentumTimeAdvDiffElemAlg.h"
+#include "fused/AssembleMomentumTimeAdvDiffFemElemAlg.h"
 #include "nso/AssembleMomentumNsoElemSolverAlg.h"
+#include "nso/AssembleMomentumNsoFemElemAlg.h"
+#include "penalty/AssembleMomentumPenaltyVelocityFemAlg.h"
 #include "penalty/AssembleMomentumPenaltyVelocityScsAlg.h"
+#include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
+#include "pressure/AssembleMomentumPressureFemElemAlg.h"
+#include "pressure/AssembleMomentumPressureFemOpenAlg.h"
 #include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureScsElemAlg.h"
 #include "pressure/AssembleMomentumPressureScsOpenAlg.h"
@@ -111,7 +113,10 @@ MomentumEquationSystem::MomentumEquationSystem(
 
   if (realm_.options().useFem) {
     for (const std::string& term : terms_) {
-      if (term != "time_advection_diffusion" && term != "pressure") {
+      if (term != "time_advection_diffusion"
+          && term != "lumped_time_advection_diffusion"
+          && term != "advection_pstab" && term != "nso_2nd_alt"
+          && term != "pressure") {
         throw std::runtime_error(
           "Momentum " + name() + ": no Galerkin FEM algorithm for term " + term);
       }
@@ -144,7 +149,8 @@ MomentumEquationSystem::MomentumEquationSystem(
              && term != "lumped_time"
              && term != "advection" && term != "time_advection_diffusion"
              && term != "lumped_time_advection_diffusion"
-             && term != "nso_2nd_alt") {
+             && term != "nso_2nd_alt"
+             && !(term == "advection_pstab" && realm_.options().useFem)) {
       throw std::runtime_error(
         "Momentum " + name() + ": unknown velocity term " + term);
     }
@@ -270,8 +276,14 @@ MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       }
     }
     else if (term == "nso_2nd_alt") {
-      driver_->add_algorithm<AssembleMomentumNsoElemSolverAlg>(
-        INTERIOR, part, realm_.coordinates(), *density_, *velocity_);
+      if (realm_.options().useFem) {
+        driver_->add_algorithm<AssembleMomentumNsoFemElemAlg>(
+          INTERIOR, part, realm_.coordinates(), *density_, *velocity_);
+      }
+      else {
+        driver_->add_algorithm<AssembleMomentumNsoElemSolverAlg>(
+          INTERIOR, part, realm_.coordinates(), *density_, *velocity_);
+      }
     }
     else if (term == "body_force") {
       driver_->add_algorithm<AssembleMomentumBodyForceScvElemAlg>(
@@ -284,21 +296,31 @@ MomentumEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
     }
     else if (term == "time_advection_diffusion"
              || term == "lumped_time_advection_diffusion") {
+      const bool lumpedMass = term == "lumped_time_advection_diffusion";
       if (realm_.options().useFem) {
+        if (lumpedMass && part->topology() == stk::topology::TET_10) {
+          throw std::runtime_error(
+            "Momentum " + name() + ": no lumped mass for a Galerkin Tet10 block");
+        }
         driver_->add_algorithm<AssembleMomentumTimeAdvDiffFemElemAlg>(
           INTERIOR, part, realm_.coordinates(), *density_, *viscosity_,
           *velocity_, *velocityLagged_, realm_field(realm_, "pressure"),
           realm_field(realm_, "dpdx_lagged"), realm_.time_state(),
-          realm_.options().divUStressScaling);
+          realm_.options().divUStressScaling, lumpedMass);
       }
       else {
         driver_->add_algorithm<AssembleMomentumTimeAdvDiffElemAlg>(
           INTERIOR, part, realm_.coordinates(), *density_, *viscosity_,
           *velocity_, *velocityLagged_, realm_field(realm_, "pressure"),
           realm_field(realm_, "dpdx_lagged"), realm_.time_state(),
-          realm_.options().divUStressScaling,
-          term == "lumped_time_advection_diffusion");
+          realm_.options().divUStressScaling, lumpedMass);
       }
+    }
+    else if (term == "advection_pstab") {
+      driver_->add_algorithm<AssembleMomentumPstabFemElemAlg>(
+        INTERIOR, part, realm_.coordinates(), *velocity_,
+        realm_field(realm_, "pressure"), realm_field(realm_, "dpdx_lagged"),
+        realm_.time_state());
     }
     else if (term == "advection") {
       driver_->add_algorithm<AssembleMomentumAdvectionScsElemAlg>(

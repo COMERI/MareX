@@ -25,8 +25,7 @@
 // supported element topologies, face topologies and face:element pairs in
 // element/TopologyTraits.h.
 // An algorithm derives from TopologyDispatch<Derived> (field algorithms) or
-// TopologyDispatch<Derived, SolverAlgorithm> (solver algorithms; with
-// FemTopologies as the third argument for a Galerkin algorithm), calls one of
+// TopologyDispatch<Derived, SolverAlgorithm> (solver algorithms), calls one of
 // dispatch_element(), dispatch_face() or dispatch_face_element() in execute(),
 // and provides the matching public kernel launcher:
 //   template <typename Traits> void execute_element(const Selector&);
@@ -40,10 +39,7 @@
 
 namespace mare{
 
-template <
-  typename Derived,
-  typename Base = Algorithm,
-  typename Topologies = CvfemTopologies>
+template <typename Derived, typename Base = Algorithm>
 class TopologyDispatch : public Base
 {
 public:
@@ -54,17 +50,17 @@ protected:
 
   void dispatch_element()
   {
-    dispatch_elements(typename Topologies::Elements{});
+    dispatch_elements(SupportedElements{});
   }
 
   void dispatch_face()
   {
-    dispatch_faces(typename Topologies::Faces{});
+    dispatch_faces(SupportedFaces{});
   }
 
   void dispatch_face_element()
   {
-    dispatch_face_elements(typename Topologies::FaceElements{});
+    dispatch_face_elements(SupportedFaceElements{});
   }
 
 private:
