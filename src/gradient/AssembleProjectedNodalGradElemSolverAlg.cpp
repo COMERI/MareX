@@ -8,6 +8,7 @@
 #include "gradient/AssembleProjectedNodalGradElemSolverAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumPressureIp.h"
 
 #include <Kokkos_Core.hpp>
@@ -99,22 +100,13 @@ void assemble_element_projected_nodal_grad(
 
       // Gather element coordinates, the scalar and its nodal gradient.
       double nodalQ[nodesPerElement];
-      double nodalDqdx[nodesPerElement][nDim];
+      double nodalDqdx[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto dqdx = dqdxData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalDqdx[node][dim] = dqdx(c);
-        }
-
-        nodalQ[node] =
-          scalarQData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{scalarQData, nodalQ},
+        GatherField{dqdxData, nodalDqdx});
 
       // Compute the SCS area vectors and the SCV volumes.
       ScsElement::determinant(coordinates, areaVec);
@@ -138,7 +130,7 @@ void assemble_element_projected_nodal_grad(
         double dqdxIp[nDim] = {};
         for (int ic = 0; ic < nodesPerElement; ++ic) {
           for (int j = 0; j < nDim; ++j) {
-            dqdxIp[j] += scvShapeFcn(ip, ic) * nodalDqdx[ic][j];
+            dqdxIp[j] += scvShapeFcn(ip, ic) * nodalDqdx[ic * nDim + j];
           }
         }
 

@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureFemOpenAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/OpenPressureBip.h"
 
 #include <Kokkos_Core.hpp>
@@ -73,21 +74,13 @@ void assemble_momentum_pressure_fem_open(
       double facePressureBc[nodesPerFace];
       double faceTotalPressureFactor[nodesPerFace];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-        auto velocityLagged = velocityLaggedData.entity_values(nodes[node]);
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          faceCoordinates(node, dim) = coord(c);
-          faceVelocityLagged[node * nDim + dim] = velocityLagged(c);
-        }
-        faceDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        facePressureBc[node] =
-          pressureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        faceTotalPressureFactor[node] =
-          totalPressureFactorData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{densityData, faceDensity},
+        GatherField{velocityLaggedData, faceVelocityLagged},
+        GatherField{pressureBcData, facePressureBc},
+        GatherField{totalPressureFactorData, faceTotalPressureFactor});
 
       FaceElement::determinant(faceCoordinates, areaVec);
 

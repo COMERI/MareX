@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/ScalarDiffusionIp.h"
 
 #include "linear_system/LinearSystem.h"
@@ -113,22 +114,11 @@ void assemble_element_diffusion(
       double nodalTemperature[Element::nodesPerElement];
       double nodalConductivity[Element::nodesPerElement];
 
-      for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < Element::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalTemperature[node] =
-          temperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalConductivity[node] =
-          conductivityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<Element::nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{temperatureData, nodalTemperature},
+        GatherField{conductivityData, nodalConductivity});
 
       // Compute element geometry.
       Element::determinant(coordinates,

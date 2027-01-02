@@ -7,6 +7,8 @@
 
 #include "gradient/ComputeNodalVolumeScvElemAlg.h"
 
+#include "physics_helper/Gather.h"
+
 #include <Kokkos_Core.hpp>
 
 #include <stk_mesh/base/MetaData.hpp>
@@ -80,17 +82,8 @@ void compute_element_scvol(
           .get_nodes(
             static_cast<int>(elem));
 
-      for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < Element::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-      }
+      gather<Element::nodesPerElement>(
+        nodes, GatherCoordinates{coordinatesData, coordinates});
 
       // Compute element geometry.
       Element::determinant(coordinates,

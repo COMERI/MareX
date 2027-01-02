@@ -6,6 +6,7 @@
 #   red     failed; all red if configure or build failed
 #   yellow  not run
 #   grey    no build in the last two days
+# The text ends with the date of the build (UTC).
 name: nightly
 
 on:
@@ -65,7 +66,7 @@ jobs:
                              for y, fill, opacity in ((15, "#000", 0.4), (14, "#fff", 1)))
 
           def badge(site, message, parts):
-              left, bar = 7 * len(site) + 12, 150
+              left, bar = 7 * len(site) + 12, 190
               # each part in proportion to its count, at least 6 wide
               parts = [(n, color) for n, color in parts if n > 0]
               total = sum(n for n, color in parts)
@@ -86,7 +87,11 @@ jobs:
 
           os.makedirs("badges", exist_ok=True)
           for site in sites:
-              message, parts = status(latest.get(site))
+              build = latest.get(site)
+              message, parts = status(build)
+              if build:
+                  date = datetime.datetime.fromtimestamp(build["builddatefull"], datetime.timezone.utc)
+                  message += f", {date:%b} {date.day}"
               print(f"{site}: {message}")
               with open(f"badges/{site}.svg", "w") as f:
                   f.write(badge(site, message, parts))

@@ -8,6 +8,7 @@
 #include "diffusion/AssembleMomentumDiffusionFemOpenAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -78,27 +79,24 @@ void assemble_momentum_diffusion_fem_open(
       // Gather the element's nodal values.
       double nodalVelocity[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-        }
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{velocityData, nodalVelocity});
 
       // Gather the face's, in side order so the area vector points outward.
       double faceViscosity[nodesPerFace];
 
+      stk::mesh::Entity faceNodes[nodesPerFace];
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-        const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        for (int dim = 0; dim < nDim; ++dim) {
-          faceCoordinates(faceNode, dim) = coordinates(node, dim);
-        }
-        faceViscosity[faceNode] =
-          viscosityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceNodes[faceNode] =
+          nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
       }
+
+      gather<nodesPerFace>(
+        faceNodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{viscosityData, faceViscosity});
 
       // Area vectors, and the element's derivatives at the face points.
       FaceElement::determinant(faceCoordinates, areaVec);

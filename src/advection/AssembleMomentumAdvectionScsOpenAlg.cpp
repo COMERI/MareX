@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "advection/AssembleMomentumAdvectionScsOpenAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/OpenMassFluxBip.h"
 
 #include "linear_system/LinearSystem.h"
@@ -144,14 +145,10 @@ void assemble_open_momentum_advection(
       // Gather element coordinates and pressure.
       double nodalPressure[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          coordinates(node, dim) = coord(stk::mesh::ComponentIdx(dim));
-        }
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{pressureData, nodalPressure});
 
       // Face coordinates, density, velocity, lagged velocity, specified
       // velocity, lagged G p and specified pressure in side order, so the
@@ -164,28 +161,22 @@ void assemble_open_momentum_advection(
       double facePressureBc[nodesPerFace];
       double faceTotalPressureFactor[nodesPerFace];
 
+      stk::mesh::Entity faceNodes[nodesPerFace];
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-        const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto velocityLagged = velocityLaggedData.entity_values(nodes[node]);
-        auto velocityBc = openVelocityBcData.entity_values(nodes[node]);
-        auto gjp = dpdxLaggedData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          faceCoordinates(faceNode, dim) = coordinates(node, dim);
-          faceVelocity[faceNode * nDim + dim] = velocity(c);
-          faceVelocityLagged[faceNode * nDim + dim] = velocityLagged(c);
-          faceVelocityBc[faceNode * nDim + dim] = velocityBc(c);
-          faceGjpLagged[faceNode * nDim + dim] = gjp(c);
-        }
-        faceDensity[faceNode] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        facePressureBc[faceNode] =
-          pressureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        faceTotalPressureFactor[faceNode] =
-          totalPressureFactorData.entity_values(nodes[node])(
-            stk::mesh::ComponentIdx(0));
+        faceNodes[faceNode] =
+          nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
       }
+
+      gather<nodesPerFace>(
+        faceNodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{densityData, faceDensity},
+        GatherField{velocityLaggedData, faceVelocityLagged},
+        GatherField{velocityData, faceVelocity},
+        GatherField{openVelocityBcData, faceVelocityBc},
+        GatherField{dpdxLaggedData, faceGjpLagged},
+        GatherField{pressureBcData, facePressureBc},
+        GatherField{totalPressureFactorData, faceTotalPressureFactor});
 
       // Face geometry and element gradients at the face integration points.
       FaceElement::determinant(faceCoordinates,

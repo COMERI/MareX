@@ -8,6 +8,7 @@
 #include "nso/AssembleMomentumNsoFemElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumNsoFemIp.h"
 
 #include <Kokkos_Core.hpp>
@@ -70,17 +71,11 @@ void assemble_momentum_nso_fem_elem(
       double nodalDensity[nodesPerElement];
       double nodalVelocity[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-        }
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityData, nodalVelocity});
 
       // Derivatives and the quadrature weight times det J.
       Element::grad_op(coordinates, dndx, detJWeight);

@@ -8,6 +8,7 @@
 #include "fused/AssembleHeatCondTimeDiffElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/HeatCondTimeIp.h"
 #include "physics_helper/ScalarDiffusionIp.h"
 #include "simulation/TimeState.h"
@@ -155,31 +156,14 @@ void assemble_element_time_diff(
       double nodalTemperatureNp1[nodesPerElement];
       double nodalTemperatureN[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < ScsElement::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalSpecificHeat[node] =
-          specificHeatData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalConductivity[node] =
-          conductivityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalTemperatureNp1[node] =
-          temperatureNp1Data.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-
-        nodalTemperatureN[node] =
-          temperatureNData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{specificHeatData, nodalSpecificHeat},
+        GatherField{conductivityData, nodalConductivity},
+        GatherField{temperatureNp1Data, nodalTemperatureNp1},
+        GatherField{temperatureNData, nodalTemperatureN});
 
       // Compute the SCS and SCV geometry.
       ScsElement::determinant(coordinates,

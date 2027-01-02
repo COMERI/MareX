@@ -6,6 +6,7 @@
 /*------------------------------------------------------------------------*/
 
 #include "gradient/ComputeNodalGradPressureScsOpenAlg.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/OpenPressureBip.h"
 
 #include <Kokkos_Core.hpp>
@@ -103,29 +104,24 @@ void compute_open_face_pressure_gradient(
       constexpr int nDim = Element::spatialDim;
 
       // Gather face data.
-      double invDualNodalVolume[Element::nodesPerElement];
+      double dualNodalVolume[Element::nodesPerElement];
       double density[Element::nodesPerElement];
       double velocity[Element::nodesPerElement * nDim];
       double pressureBc[Element::nodesPerElement];
       double totalPressureFactor[Element::nodesPerElement];
 
+      gather<Element::nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{dualNodalVolumeData, dualNodalVolume},
+        GatherField{densityData, density},
+        GatherField{velocityData, velocity},
+        GatherField{pressureBcData, pressureBc},
+        GatherField{totalPressureFactorData, totalPressureFactor});
+
+      double invDualNodalVolume[Element::nodesPerElement];
       for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto u = velocityData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          velocity[node * nDim + dim] = u(c);
-        }
-
-        invDualNodalVolume[node] =
-          1.0 / dualNodalVolumeData.entity_values(nodes[node])(0_comp);
-        density[node] = densityData.entity_values(nodes[node])(0_comp);
-        pressureBc[node] = pressureBcData.entity_values(nodes[node])(0_comp);
-        totalPressureFactor[node] =
-          totalPressureFactorData.entity_values(nodes[node])(0_comp);
+        invDualNodalVolume[node] = 1.0 / dualNodalVolume[node];
       }
 
       // Compute face geometry.

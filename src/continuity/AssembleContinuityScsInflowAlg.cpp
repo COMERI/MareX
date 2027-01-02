@@ -8,6 +8,7 @@
 #include "continuity/AssembleContinuityScsInflowAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "simulation/TimeState.h"
 
 #include <Kokkos_Core.hpp>
@@ -102,26 +103,13 @@ void assemble_inflow_continuity(
 
       // Gather face coordinates, density and specified velocity.
       double nodalDensity[nodesPerFace];
-      double nodalVelocityBc[nodesPerFace][spatialDim];
+      double nodalVelocityBc[nodesPerFace * spatialDim];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        auto velocityBc =
-          velocityBcData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-          nodalVelocityBc[node][dim] =
-            velocityBc(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityBcData, nodalVelocityBc});
 
       // Compute face geometry.
       FaceElement::determinant(coordinates,
@@ -136,7 +124,8 @@ void assemble_inflow_continuity(
         double rhoUBip[spatialDim] = {};
         for (int ic = 0; ic < nodesPerFace; ++ic) {
           for (int j = 0; j < spatialDim; ++j) {
-            rhoUBip[j] += shapeFcn(ip, ic) * nodalDensity[ic] * nodalVelocityBc[ic][j];
+            rhoUBip[j] += shapeFcn(ip, ic) * nodalDensity[ic]
+              * nodalVelocityBc[ic * spatialDim + j];
           }
         }
 

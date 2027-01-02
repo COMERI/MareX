@@ -8,6 +8,7 @@
 #include "source/AssembleMomentumBodyForceScvElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/VectorSourceIp.h"
 
 #include <Kokkos_Core.hpp>
@@ -82,16 +83,8 @@ void assemble_element_body_force(
             static_cast<int>(elem));
 
       // Gather element coordinates.
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-      }
+      gather<nodesPerElement>(
+        nodes, GatherCoordinates{coordinatesData, coordinates});
 
       // Compute the SCV volumes.
       Element::determinant(coordinates,

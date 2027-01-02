@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -66,15 +67,10 @@ void assemble_momentum_pressure_fem_boundary(
       // Gather the face's nodal values.
       double facePressure[nodesPerFace];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          faceCoordinates(node, dim) = coord(c);
-        }
-        facePressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{pressureData, facePressure});
 
       FaceElement::determinant(faceCoordinates, areaVec);
 

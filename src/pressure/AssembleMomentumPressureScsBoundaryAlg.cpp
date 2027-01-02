@@ -8,6 +8,7 @@
 #include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -100,19 +101,10 @@ void assemble_boundary_momentum_pressure(
       // Gather face coordinates and pressure.
       double nodalPressure[nodesPerFace];
 
-      for (int node = 0; node < nodesPerFace; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerFace>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{pressureData, nodalPressure});
 
       // Compute face geometry.
       FaceElement::determinant(coordinates,

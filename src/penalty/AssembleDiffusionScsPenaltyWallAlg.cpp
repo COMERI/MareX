@@ -8,6 +8,7 @@
 #include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -137,35 +138,27 @@ void assemble_face_flux(
       // Gather element coordinates and temperature.
       double nodalTemperature[nodesPerElement];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        nodalTemperature[node] =
-          temperatureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{temperatureData, nodalTemperature});
 
       // Face coordinates, conductivity and specified temperature in side
       // order, so the area vector points outward.
       double faceConductivity[nodesPerFace];
       double faceTemperatureBc[nodesPerFace];
 
+      stk::mesh::Entity faceNodes[nodesPerFace];
       for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
-        const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
-        for (int dim = 0; dim < spatialDim; ++dim) {
-          faceCoordinates(faceNode, dim) = coordinates(node, dim);
-        }
-        faceConductivity[faceNode] =
-          conductivityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-        faceTemperatureBc[faceNode] =
-          temperatureBcData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
+        faceNodes[faceNode] =
+          nodes[Element::side_node_ordinal(faceOrdinal, faceNode)];
       }
+
+      gather<nodesPerFace>(
+        faceNodes,
+        GatherCoordinates{coordinatesData, faceCoordinates},
+        GatherField{conductivityData, faceConductivity},
+        GatherField{temperatureBcData, faceTemperatureBc});
 
       // Face geometry and element gradients at the face integration points.
       FaceElement::determinant(faceCoordinates,

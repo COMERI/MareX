@@ -7,6 +7,8 @@
 
 #include "gradient/ComputeNodalGradScalarScvElemAlg.h"
 
+#include "physics_helper/Gather.h"
+
 #include <Kokkos_Core.hpp>
 
 #include <stk_mesh/base/MetaData.hpp>
@@ -95,29 +97,18 @@ void compute_element_gradient(
             static_cast<int>(elem));
 
       // Gather element data.
-      double invDualNodalVolume[
-        Element::nodesPerElement];
+      double dualNodalVolume[Element::nodesPerElement];
+      double scalarQ[Element::nodesPerElement];
 
-      double scalarQ[
-        Element::nodesPerElement];
+      gather<Element::nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{dualNodalVolumeData, dualNodalVolume},
+        GatherField{scalarQData, scalarQ});
 
+      double invDualNodalVolume[Element::nodesPerElement];
       for (int node = 0; node < Element::nodesPerElement; ++node) {
-
-        auto coord =
-          coordinatesData.entity_values(nodes[node]);
-
-        for (unsigned dim = 0; dim < Element::spatialDim; ++dim) {
-          coordinates(node, dim) =
-            coord(stk::mesh::ComponentIdx(dim));
-        }
-
-        auto dnv =
-          dualNodalVolumeData.entity_values(nodes[node]);
-        invDualNodalVolume[node] = 1.0 / dnv(0_comp);
-
-        auto sq =
-          scalarQData.entity_values(nodes[node]);
-        scalarQ[node] = sq(0_comp);
+        invDualNodalVolume[node] = 1.0 / dualNodalVolume[node];
       }
 
       // Compute element geometry.

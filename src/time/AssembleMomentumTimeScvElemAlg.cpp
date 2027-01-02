@@ -8,6 +8,7 @@
 #include "time/AssembleMomentumTimeScvElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumTimeIp.h"
 #include "simulation/TimeState.h"
 
@@ -113,22 +114,12 @@ void assemble_element_momentum_time(
       double nodalVelocityNp1[nodesPerElement * nDim];
       double nodalVelocityN[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        auto velocityNp1 = velocityNp1Data.entity_values(nodes[node]);
-        auto velocityN = velocityNData.entity_values(nodes[node]);
-
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocityNp1[node * nDim + dim] = velocityNp1(c);
-          nodalVelocityN[node * nDim + dim] = velocityN(c);
-        }
-
-        nodalDensity[node] =
-          densityData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{densityData, nodalDensity},
+        GatherField{velocityNp1Data, nodalVelocityNp1},
+        GatherField{velocityNData, nodalVelocityN});
 
       // Compute the SCV volumes.
       Element::determinant(coordinates,

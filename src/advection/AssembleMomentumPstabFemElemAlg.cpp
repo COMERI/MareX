@@ -8,6 +8,7 @@
 #include "advection/AssembleMomentumPstabFemElemAlg.h"
 
 #include "linear_system/LinearSystem.h"
+#include "physics_helper/Gather.h"
 #include "physics_helper/MomentumPstabFemIp.h"
 #include "simulation/TimeState.h"
 
@@ -74,19 +75,12 @@ void assemble_momentum_pstab_fem_elem(
       double nodalPressure[nodesPerElement];
       double nodalDpdxLagged[nodesPerElement * nDim];
 
-      for (int node = 0; node < nodesPerElement; ++node) {
-        auto velocity = velocityData.entity_values(nodes[node]);
-        auto dpdxLagged = dpdxLaggedData.entity_values(nodes[node]);
-        auto coord = coordinatesData.entity_values(nodes[node]);
-        for (int dim = 0; dim < nDim; ++dim) {
-          const stk::mesh::ComponentIdx c(dim);
-          coordinates(node, dim) = coord(c);
-          nodalVelocity[node * nDim + dim] = velocity(c);
-          nodalDpdxLagged[node * nDim + dim] = dpdxLagged(c);
-        }
-        nodalPressure[node] =
-          pressureData.entity_values(nodes[node])(stk::mesh::ComponentIdx(0));
-      }
+      gather<nodesPerElement>(
+        nodes,
+        GatherCoordinates{coordinatesData, coordinates},
+        GatherField{velocityData, nodalVelocity},
+        GatherField{pressureData, nodalPressure},
+        GatherField{dpdxLaggedData, nodalDpdxLagged});
 
       // Derivatives and the quadrature weight times det J.
       Element::grad_op(coordinates, dndx, detJWeight);
