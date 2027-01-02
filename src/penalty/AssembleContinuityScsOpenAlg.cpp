@@ -191,12 +191,26 @@ void assemble_open_continuity(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
+        // Outward unit normal, shared by the interfaces of the ip.
+        double aMagIp = 0.0;
+        for (int j = 0; j < nDim; ++j) {
+          aMagIp += areaVec(ip, 0, j) * areaVec(ip, 0, j);
+        }
+        aMagIp = Kokkos::sqrt(aMagIp) * FaceElement::area_sign(ip, 0);
+        double normal[nDim];
+        for (int j = 0; j < nDim; ++j) {
+          normal[j] = areaVec(ip, 0, j) / aMagIp;
+        }
+
         // Open mass flux, penalty included.
         double massFlux[nDim];
         open_mass_flux_bip<FaceElement, Element>(
-          ip, faceOrdinal, shapeFcn, dndx, areaVec, tau, penaltyFactor,
+          ip, faceOrdinal, shapeFcn, dndx, normal, tau, penaltyFactor,
           faceDensity, faceVelocity, faceGjp, nodalPressure,
           facePressureBc, faceTotalPressureFactor, massFlux);
+
+        const double lambda = open_penalty_bip<FaceElement, Element>(
+          ip, faceOrdinal, dndx, normal, penaltyFactor);
 
         for (int s = 0; s < FaceElement::numIpInterfaces; ++s) {
 
@@ -212,20 +226,13 @@ void assemble_open_continuity(
             lhs[nearestNode * nodesPerElement + node] += lhsfac;
           }
 
-          // Signed area magnitude of this interface and the outward unit normal.
+          // Signed area magnitude of this interface.
           double aMag = 0.0;
           for (int j = 0; j < nDim; ++j) {
-            aMag += areaVec(ip, s, j) * areaVec(ip, s, j);
-          }
-          aMag = Kokkos::sqrt(aMag) * FaceElement::area_sign(ip, s);
-          double normal[nDim];
-          for (int j = 0; j < nDim; ++j) {
-            normal[j] = areaVec(ip, s, j) / aMag;
+            aMag += areaVec(ip, s, j) * normal[j];
           }
 
           // face-based penalty
-          const double lambda = open_penalty_bip<FaceElement, Element>(
-            ip, faceOrdinal, dndx, normal, penaltyFactor);
           for (int faceNode = 0; faceNode < nodesPerFace; ++faceNode) {
             const int node = Element::side_node_ordinal(faceOrdinal, faceNode);
             lhs[nearestNode * nodesPerElement + node] +=

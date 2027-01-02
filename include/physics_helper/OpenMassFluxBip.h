@@ -42,14 +42,14 @@ double open_penalty_bip(
 // rho, u, G p, p_bc and the total pressure factor are the face's, in side
 // order; nodal p and dndx are the element's.
 template <typename FaceElement, typename Element,
-          typename ShapeFcnView, typename DndxView, typename AreaVecView>
+          typename ShapeFcnView, typename DndxView>
 KOKKOS_INLINE_FUNCTION
 void open_mass_flux_bip(
   const int ip,
   const int faceOrdinal,
   const ShapeFcnView& shapeFcn,
   const DndxView& dndx,
-  const AreaVecView& areaVec,
+  const double* normal,
   const double tau,
   const double penaltyFactor,
   const double* faceDensity,
@@ -87,17 +87,6 @@ void open_mass_flux_bip(
     for (int j = 0; j < nDim; ++j) {
       dpdx[j] += dndx(ip, node, j) * nodalPressure[node];
     }
-  }
-
-  // Outward unit normal, shared by the interfaces of the ip.
-  double aMag = 0.0;
-  for (int j = 0; j < nDim; ++j) {
-    aMag += areaVec(ip, 0, j) * areaVec(ip, 0, j);
-  }
-  aMag = Kokkos::sqrt(aMag) * FaceElement::area_sign(ip, 0);
-  double normal[nDim];
-  for (int j = 0; j < nDim; ++j) {
-    normal[j] = areaVec(ip, 0, j) / aMag;
   }
 
   const double pOpen =

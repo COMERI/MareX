@@ -115,6 +115,21 @@ set(APP_SOURCES
     src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
     src/source/AssembleMomentumBodyForceScvElemAlg.cpp
+    src/fem/AssembleDiffusionFemElemAlg.cpp
+    src/fem/AssembleSteadyThermal3dSrcFemElemAlg.cpp
+    src/fem/AssembleDiffusionFemPenaltyWallAlg.cpp
+    src/fem/AssembleMomentumTimeAdvDiffFemElemAlg.cpp
+    src/fem/AssembleMomentumPressureFemElemAlg.cpp
+    src/fem/AssembleContinuityFemElemAlg.cpp
+    src/fem/AssembleProjectedNodalGradFemElemAlg.cpp
+    src/fem/AssembleMomentumPressureFemBoundaryAlg.cpp
+    src/fem/AssembleMomentumPressureFemOpenAlg.cpp
+    src/fem/AssembleContinuityFemInflowAlg.cpp
+    src/fem/AssembleMomentumPenaltyVelocityFemAlg.cpp
+    src/fem/AssembleMomentumFemSymmetryAlg.cpp
+    src/fem/AssembleMomentumDiffusionFemOpenAlg.cpp
+    src/fem/AssembleMomentumAdvectionFemOpenAlg.cpp
+    src/fem/AssembleContinuityFemOpenAlg.cpp
     src/user_function/NodalUserFunction.cpp
     src/post_processing/ComputeCourantReynoldsScsElemAlg.cpp
     src/post_processing/SolutionNormPostProcessing.cpp
@@ -376,6 +391,10 @@ add_mare_convergence_test(cvfemHCMMSConvTet4 cvfemHCMMSConvergence 4 1.0e-8 1.8
 add_mare_convergence_test(cvfemHCMMSConvTet10 cvfemHCMMSConvergence 4 1.0e-8 2.8
     cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
 
+# the same with the Galerkin FEM algorithms (Tet10)
+add_mare_convergence_test(femHCMMSConvTet10 femHCMMSConvergence 4 1.0e-8 2.8
+    cube_tet10_8_perturbed cube_tet10_16_perturbed cube_tet10_32_perturbed)
+
 # low-Mach duct, 1x2x10: uniform inflow, open, walls and symmetry planes, 30
 # steps; Tet10 with the consistent mass matrix pressure gradient
 add_mare_regression_test(cvfemDuctInflowTet4 4 1.0e-10)
@@ -384,6 +403,10 @@ add_mare_regression_test(cvfemDuctInflowTet10 4 1.0e-10)
 # the same at 100 times the Reynolds number, with the nonlinear stabilization
 # operator, 15 steps
 add_mare_regression_test(cvfemDuctInflowHighReTet10 4 1.0e-10)
+
+# the duct with the Galerkin FEM algorithms at 10 times the Reynolds number, no
+# nonlinear stabilization operator, 30 steps
+add_mare_regression_test(femDuctInflowTet10 4 1.0e-10)
 
 # low-Mach pipe, uniform inflow to an open boundary, to steady state (100
 # steps): error of the developed profile at the outlet

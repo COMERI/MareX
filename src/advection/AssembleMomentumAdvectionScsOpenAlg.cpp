@@ -201,10 +201,21 @@ void assemble_open_momentum_advection(
 
       for (int ip = 0; ip < numFaceIp; ++ip) {
 
+        // Outward unit normal, shared by the interfaces of the ip.
+        double aMagIp = 0.0;
+        for (int j = 0; j < nDim; ++j) {
+          aMagIp += areaVec(ip, 0, j) * areaVec(ip, 0, j);
+        }
+        aMagIp = Kokkos::sqrt(aMagIp) * FaceElement::area_sign(ip, 0);
+        double normal[nDim];
+        for (int j = 0; j < nDim; ++j) {
+          normal[j] = areaVec(ip, 0, j) / aMagIp;
+        }
+
         // Open mass flux, the same as continuity's: lagged velocity and G p.
         double massFlux[nDim];
         open_mass_flux_bip<FaceElement, Element>(
-          ip, faceOrdinal, shapeFcn, dndx, areaVec, tau, penaltyFactor,
+          ip, faceOrdinal, shapeFcn, dndx, normal, tau, penaltyFactor,
           faceDensity, faceVelocityLagged, faceGjpLagged, nodalPressure,
           facePressureBc, faceTotalPressureFactor, massFlux);
 
@@ -226,17 +237,10 @@ void assemble_open_momentum_advection(
           const int nearestNode =
             Element::template face_ip_node<FaceElement>(faceOrdinal, ip, s);
 
-          // Signed area magnitude of this interface and the outward unit normal.
-          const double sign = FaceElement::area_sign(ip, s);
+          // Signed area magnitude of this interface.
           double aMag = 0.0;
-          for (int dim = 0; dim < nDim; ++dim) {
-            aMag += areaVec(ip, s, dim) * areaVec(ip, s, dim);
-          }
-          aMag = Kokkos::sqrt(aMag) * sign;
-
-          double normal[nDim];
-          for (int dim = 0; dim < nDim; ++dim) {
-            normal[dim] = areaVec(ip, s, dim) / aMag;
+          for (int j = 0; j < nDim; ++j) {
+            aMag += areaVec(ip, s, j) * normal[j];
           }
 
           double mdot = 0.0;
@@ -244,7 +248,7 @@ void assemble_open_momentum_advection(
             mdot += massFlux[j] * areaVec(ip, s, j);
           }
 
-          const bool leaving = sign * mdot > 0.0;
+          const bool leaving = aMag * mdot > 0.0;
 
           // Entering: normal velocity from mdot, tangential from the
           // specified velocity.

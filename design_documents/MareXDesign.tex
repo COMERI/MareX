@@ -2790,6 +2790,98 @@ holds the vertices of \texttt{mesh/1x2x10\_tet10\_0p2\_ss6.exo}, with the same
 six side sets.  With walls on all four sides the developed profile is a
 series, not a quadratic, which makes these meshes a later verification case.
 
+\section{Galerkin Finite Elements (Tet10)}\label{sec:fem}
+
+\texttt{solution\_options: use\_fem: yes} replaces every control-volume algorithm
+of a realm by its Galerkin counterpart.  The equation systems, the order of solves,
+the projection, the pressure stabilization, the boundary data and the penalty
+factors are the same; only what is registered differs.  Tet10 and Tri6 only.  The
+Courant number still uses the control-volume points.
+
+\subsection{Elements and dispatch}
+
+\texttt{Tet10FEMElement} (16 points, exact to degree 4) and \texttt{Tri6FEMElement}
+(7 points, exact to degree 5) are \texttt{Traits::Fem} in
+\texttt{TopologyTraits.h}.  The algorithms (\texttt{include/fem/},
+\texttt{src/fem/}) pass \texttt{FemTopologies} to \texttt{TopologyDispatch}, so
+another topology throws on first dispatch.
+
+\subsection{Weak forms}
+
+With $w$ the quadratic shape function of the row, $\Gamma$ the boundary and
+$m_j = \rho u_j - \tau(\partial p/\partial x_j - G_j p)$,
+\begin{align*}
+&\int_\Omega w \rho \frac{\partial u_i}{\partial t} \,dV
+- \int_\Omega \frac{\partial w}{\partial x_j}(m_j u_i - \tau_{ij}) \,dV
+- \int_\Omega \frac{\partial w}{\partial x_i} p \,dV
++ \oint_\Gamma w F_i \,dS = 0 , \\
+&\frac{1}{\tau}\left[-\int_\Omega \frac{\partial w}{\partial x_j} m_j \,dV
++ \oint_\Gamma w\, m_j n_j \,dS\right] = 0 , \\
+&\int_\Omega w\, G_j p \,dV + \int_\Omega \frac{\partial w}{\partial x_j} p \,dV
+- \oint_\Gamma w\, p\, n_j \,dS = 0 , \\
+&\int_\Omega \frac{\partial w}{\partial x_j} k \frac{\partial T}{\partial x_j} \,dV
+- \int_\Omega w S \,dV + \oint_\Gamma w q \,dS = 0 .
+\end{align*}
+The boundary fluxes $F_i$, $m_j n_j$ and $q$ are those of
+Sections~\ref{sec:heat} to~\ref{sec:lowmach}, evaluated at the Tri6 points: weak
+velocity at walls and inflows, weak temperature, the normal viscous stress at a
+symmetry plane, and at an open boundary the open mass flux, the tangential viscous
+stress and the open pressure.  All are weak; no row is replaced.
+
+\subsection{Algorithms}
+
+The momentum kernel \texttt{AssembleMomentumTimeAdvDiffFemElemAlg} is fused
+(one gather, one loop over the points, one \texttt{sum\_into}) from
+\texttt{momentum\_advection\_fem\_ip}, \texttt{momentum\_diffusion\_fem\_ip} and
+\texttt{momentum\_time\_fem\_ip}.  The mass flux, open mass flux, open pressure and
+open penalty helpers are shared with the control-volume algorithms.  Terms with a
+Galerkin algorithm: \texttt{time\_advection\_diffusion} and \texttt{pressure}
+(velocity), \texttt{advection} (pressure; needs
+\texttt{consistent\_mass\_matrix\_png}), \texttt{diffusion} and
+\texttt{steady\_3d\_thermal} (temperature) with a specified wall temperature.
+Anything else throws.
+
+\subsection{Results}
+
+\paragraph{Convergence} (\texttt{femHCMMSConvTet10}, the problem and meshes of
+Section~\ref{sec:mms}).  Finest-pair orders are 2.81 ($L_\infty$), 3.62 ($L_1$) and
+3.50 ($L_2$).  The $L_2$ error on the finest mesh is $5.22\times10^{-6}$, against
+$4.11\times10^{-6}$ for the control-volume scheme.
+
+\paragraph{Duct} (Section~\ref{sec:duct}), consistent-mass $Gp$, no NSO.  At
+$\mu = 10^{-4}$ the outlet profile matches the parabola to $1.2\times10^{-6}$ RMS.
+At $\mu = 10^{-5}$ and $10^{-6}$ it reaches steady state, where the control-volume
+scheme fails at step 15 ($\mu = 10^{-5}$).  \texttt{femDuctInflowTet10} is the
+$\mu = 10^{-5}$ case, 30 steps.
+
+\paragraph{Cylinder in a channel}, $Re = 20$, 23,088 elements, 38,902 nodes, fixed
+step 0.01 to the same steady-state residual, 10 ranks.  The published values are
+2.938 for the pressure difference and $0.2065$ for the recirculation length (in
+channel heights).
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+ & Control volume & Finite element \\
+\midrule
+Pressure difference, error & 0.76\% & 0.82\% \\
+Recirculation length & 0.2069 & 0.2064 \\
+Steps & 276 & 296 \\
+Momentum assembly & 67 s & 16 s \\
+Momentum solve (iterations per solve) & 49 s (31) & 177 s (79) \\
+Total & 148 s & 229 s \\
+Memory per rank, mean & 77 MB & 80 MB \\
+\bottomrule
+\end{tabular}
+\end{center}
+Assembly is four times cheaper, but momentum with symmetric Gauss--Seidel takes 2.6
+times the iterations, so the run is slower.  On the duct the iteration counts are
+close (33 against 28) and the finite element run takes 11 s against 17 s.
+
+\paragraph{Scratch per thread} of the fused momentum kernel: 686 doubles (5.5 KB)
+against 1,710 (13.7 KB), most of the latter the area vectors of 36 interfaces at 10
+points.  The element matrix (7.2 KB) and the sparse matrix are the same.
+
 \section{Application}\label{sec:app}
 
 \subsection{Running}
@@ -2965,6 +3057,7 @@ to a list of one value per component, e.g.\ \texttt{velocity: [0, 0, 0]})
 parts), \texttt{specifications}: list of \texttt{name}, \texttt{type}
 (\texttt{constant} only), \texttt{value} \\
 \texttt{solution\_options} & \texttt{name},
+\texttt{use\_fem} (\texttt{no}; Section~\ref{sec:fem}),
 \texttt{divU\_stress\_scaling} (0; Section~\ref{sec:momentum}),
 \texttt{temperature\_penalty\_factor} (4; Section~\ref{sec:heat}),
 \texttt{velocity\_penalty\_factor} (4; Section~\ref{sec:weakvelocity}) and
@@ -3753,6 +3846,8 @@ symmetric GS, \texttt{reuse}; & 4, $10^{-10}$ \\
 \quad\texttt{Tet10} & \quad\texttt{diffusion}, \texttt{pressure} & MueLu, \texttt{keep} & \\
 \texttt{cvfemDuctInflowHigh-} & the same and & the same & 4, $10^{-10}$ \\
 \quad\texttt{ReTet10} & \quad\texttt{nso\_2nd\_alt} & & \\
+\texttt{femDuctInflowTet10} & \texttt{time\_advection\_diffusion}, & the same & 4, $10^{-10}$ \\
+ & \quad\texttt{pressure}, \texttt{use\_fem} & & \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -3778,7 +3873,7 @@ $4.0\times10^{-8}$ of the exact steady solution, as in the unit test.
 
 The convergence tests \texttt{cvfemHCMMSConvTet4} and
 \texttt{cvfemHCMMSConvTet10} are described in
-Section~\ref{sec:mms}.
+Section~\ref{sec:mms}, \texttt{femHCMMSConvTet10} in Section~\ref{sec:fem}.
 
 \subsection{Exact-solution tests on one mesh}
 
