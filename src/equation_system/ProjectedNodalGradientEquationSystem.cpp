@@ -10,8 +10,10 @@
 #include "algorithm/SolverAlgDriver.h"
 #include "gradient/AssembleProjectedNodalGradElemSolverAlg.h"
 #include "gradient/AssembleProjectedNodalGradFemElemAlg.h"
-#include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
-#include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
+#include "pressure/AssemblePressureFemBoundaryAlg.h"
+#include "pressure/AssemblePressureFemOpenAlg.h"
+#include "pressure/AssemblePressureScsBoundaryAlg.h"
+#include "pressure/AssemblePressureScsOpenAlg.h"
 #include "simulation/Realm.h"
 
 #include <stdexcept>
@@ -108,12 +110,12 @@ ProjectedNodalGradientEquationSystem::add_boundary_algorithm(
   stk::mesh::Part* part)
 {
   if (realm_.options().useFem) {
-    driver_->add_algorithm<AssembleMomentumPressureFemBoundaryAlg>(
+    driver_->add_algorithm<AssemblePressureFemBoundaryAlg>(
       bcType, part, realm_.coordinates(),
       nodal_field(get_name_given_bc(bcType)));
   }
   else {
-    driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+    driver_->add_algorithm<AssemblePressureScsBoundaryAlg>(
       bcType, part, realm_.coordinates(),
       nodal_field(get_name_given_bc(bcType)));
   }
@@ -132,7 +134,19 @@ ProjectedNodalGradientEquationSystem::register_open_bc(
   stk::mesh::Part* part,
   const OpenBoundaryConditionOptions& /*bc*/)
 {
-  add_boundary_algorithm(OPEN, part);
+  // Static, or total where fluid is entrained.
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssemblePressureFemOpenAlg>(
+      OPEN, part, realm_.coordinates(), nodal_field("density"),
+      nodal_field("velocity"), nodal_field("pressure_bc"),
+      nodal_field("open_total_pressure_factor"));
+  }
+  else {
+    driver_->add_algorithm<AssemblePressureScsOpenAlg>(
+      OPEN, part, realm_.coordinates(), nodal_field("density"),
+      nodal_field("velocity"), nodal_field("pressure_bc"),
+      nodal_field("open_total_pressure_factor"));
+  }
 }
 
 void

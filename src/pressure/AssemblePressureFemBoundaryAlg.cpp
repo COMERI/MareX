@@ -5,11 +5,10 @@
 /*  directory structure                                                   */
 /*------------------------------------------------------------------------*/
 
-#include "pressure/AssembleMomentumPressureFemOpenAlg.h"
+#include "pressure/AssemblePressureFemBoundaryAlg.h"
 
 #include "linear_system/LinearSystem.h"
 #include "physics_helper/Gather.h"
-#include "physics_helper/OpenPressureBip.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -29,14 +28,11 @@ using TeamHandle = typename TeamPolicy::member_type;
 
 template <typename FaceElement>
 KOKKOS_FUNCTION
-void assemble_momentum_pressure_fem_open(
+void assemble_momentum_pressure_fem_boundary(
   const TeamHandle& team,
   const stk::mesh::NgpMesh& ngpMesh,
   const auto& coordinatesData,
-  const auto& densityData,
-  const auto& velocityLaggedData,
-  const auto& pressureBcData,
-  const auto& totalPressureFactorData,
+  const auto& pressureData,
   const auto& linsys,
   const unsigned bucketId)
 {
@@ -69,95 +65,70 @@ void assemble_momentum_pressure_fem_open(
             static_cast<int>(face));
 
       // Gather the face's nodal values.
-      double faceDensity[nodesPerFace];
-      double faceVelocityLagged[nodesPerFace * nDim];
-      double facePressureBc[nodesPerFace];
-      double faceTotalPressureFactor[nodesPerFace];
+      double facePressure[nodesPerFace];
 
       gather<nodesPerFace>(
         nodes,
         GatherCoordinates{coordinatesData, faceCoordinates},
-        GatherField{densityData, faceDensity},
-        GatherField{velocityLaggedData, faceVelocityLagged},
-        GatherField{pressureBcData, facePressureBc},
-        GatherField{totalPressureFactorData, faceTotalPressureFactor});
+        GatherField{pressureData, facePressure});
 
       FaceElement::determinant(faceCoordinates, areaVec);
 
       // Residual; explicit, so there is no lhs.
-      constexpr int numRows = nodesPerFace * nDim;
+      constexpr int numDof = nDim;
+      constexpr int numRows = nodesPerFace * numDof;
       double rhs[numRows] = {};
 
       for (int ip = 0; ip < FaceElement::numIp; ++ip) {
 
-        double rho = 0.0;
-        double pBc = 0.0;
-        double totalPressureFactor = 0.0;
-        double u[nDim] = {};
+        double p = 0.0;
         for (int ic = 0; ic < nodesPerFace; ++ic) {
-          const double r = shapeFcn(ip, ic);
-          rho += r * faceDensity[ic];
-          pBc += r * facePressureBc[ic];
-          totalPressureFactor += r * faceTotalPressureFactor[ic];
-          for (int j = 0; j < nDim; ++j) {
-            u[j] += r * faceVelocityLagged[ic * nDim + j];
-          }
+          p += shapeFcn(ip, ic) * facePressure[ic];
         }
-
-        const double area[nDim] = {
-          areaVec(ip, 0), areaVec(ip, 1), areaVec(ip, 2)};
-        const double pOpen =
-          open_pressure_bip<nDim>(pBc, totalPressureFactor, rho, u, area);
 
         for (int ir = 0; ir < nodesPerFace; ++ir) {
           for (int i = 0; i < nDim; ++i) {
-            rhs[ir * nDim + i] -= shapeFcn(ip, ir) * pOpen * area[i];
+            rhs[ir * numDof + i] -= shapeFcn(ip, ir) * p * areaVec(ip, i);
           }
         }
       }
 
       // Right-hand side only, no matrix entries.
-      linsys.template sum_into_rhs<nodesPerFace, nDim>(nodes, rhs);
+      linsys.template sum_into_rhs<nodesPerFace, numDof>(nodes, rhs);
     });
 }
 
 } // namespace
 
-AssembleMomentumPressureFemOpenAlg::
-AssembleMomentumPressureFemOpenAlg(
+AssemblePressureFemBoundaryAlg::
+AssemblePressureFemBoundaryAlg(
   stk::mesh::BulkData& bulk,
   stk::mesh::Part* part,
   LinearSystem& linsys,
   stk::mesh::Field<double>& coordinates,
-  stk::mesh::Field<double>& density,
-  stk::mesh::Field<double>& velocityLagged,
-  stk::mesh::Field<double>& pressureBc,
-  stk::mesh::Field<double>& totalPressureFactor)
+  stk::mesh::Field<double>& pressure)
   : TopologyDispatch(bulk, part, linsys),
     coordinates_(coordinates),
-    density_(density),
-    velocityLagged_(velocityLagged),
-    pressureBc_(pressureBc),
-    totalPressureFactor_(totalPressureFactor)
+    pressure_(pressure)
 {
   // nothing to do
 }
 
 void
-AssembleMomentumPressureFemOpenAlg::initialize_connectivity()
+AssemblePressureFemBoundaryAlg::initialize_connectivity()
 {
   linsys_.build_face_to_node_graph(partVec_);
 }
 
 void
-AssembleMomentumPressureFemOpenAlg::execute()
+AssemblePressureFemBoundaryAlg::execute()
 {
   dispatch_face();
 }
 
 template <typename Traits>
 void
-AssembleMomentumPressureFemOpenAlg::execute_face(
+AssemblePressureFemBoundaryAlg::execute_face(
   const stk::mesh::Selector& selector)
 {
   using FaceElement = typename Traits::Fem;
@@ -171,23 +142,8 @@ AssembleMomentumPressureFemOpenAlg::execute_face(
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
-  auto densityData =
-    density_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto velocityLaggedData =
-    velocityLagged_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto pressureBcData =
-    pressureBc_.data<
-      stk::mesh::ReadOnly,
-      DeviceSpace>();
-
-  auto totalPressureFactorData =
-    totalPressureFactor_.data<
+  auto pressureData =
+    pressure_.data<
       stk::mesh::ReadOnly,
       DeviceSpace>();
 
@@ -220,14 +176,11 @@ AssembleMomentumPressureFemOpenAlg::execute_face(
         bucketIds.get<ExecSpace>(
           team.league_rank());
 
-      assemble_momentum_pressure_fem_open<FaceElement>(
+      assemble_momentum_pressure_fem_boundary<FaceElement>(
         team,
         ngpMesh,
         coordinatesData,
-        densityData,
-        velocityLaggedData,
-        pressureBcData,
-        totalPressureFactorData,
+        pressureData,
         linsysHandle,
         bucketId);
     });

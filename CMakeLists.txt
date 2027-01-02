@@ -109,8 +109,8 @@ set(APP_SOURCES
     src/advection/AssembleMomentumAdvectionScsElemAlg.cpp
     src/advection/AssembleMomentumAdvectionScsOpenAlg.cpp
     src/pressure/AssembleMomentumPressureScsElemAlg.cpp
-    src/pressure/AssembleMomentumPressureScsBoundaryAlg.cpp
-    src/pressure/AssembleMomentumPressureScsOpenAlg.cpp
+    src/pressure/AssemblePressureScsBoundaryAlg.cpp
+    src/pressure/AssemblePressureScsOpenAlg.cpp
     src/fused/AssembleHeatCondTimeDiffElemAlg.cpp
     src/fused/AssembleMomentumTimeAdvDiffElemAlg.cpp
     src/source/AssembleSteadyThermal3dSrcScvElemAlg.cpp
@@ -122,8 +122,8 @@ set(APP_SOURCES
     src/pressure/AssembleMomentumPressureFemElemAlg.cpp
     src/continuity/AssembleContinuityFemElemAlg.cpp
     src/gradient/AssembleProjectedNodalGradFemElemAlg.cpp
-    src/pressure/AssembleMomentumPressureFemBoundaryAlg.cpp
-    src/pressure/AssembleMomentumPressureFemOpenAlg.cpp
+    src/pressure/AssemblePressureFemBoundaryAlg.cpp
+    src/pressure/AssemblePressureFemOpenAlg.cpp
     src/continuity/AssembleContinuityFemInflowAlg.cpp
     src/penalty/AssembleMomentumPenaltyVelocityFemAlg.cpp
     src/diffusion/AssembleMomentumFemSymmetryAlg.cpp

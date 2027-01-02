@@ -19,8 +19,9 @@
 // Projected nodal gradient G_j q of a scalar with the consistent mass matrix,
 //   Int_S q n_j dS - Int_V G_j q dV = 0,
 // solved as a 3x3 block system for the gradient's increment. The system that
-// owns it declares the scalar and the gradient, and names the field used at each
-// type of boundary with set_data_map.
+// owns it declares the scalar and the gradient, and names the field used at
+// walls, inflows and symmetry planes with set_data_map; open boundaries use the
+// open pressure.
 
 namespace mare{
 

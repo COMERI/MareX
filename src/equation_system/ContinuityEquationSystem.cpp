@@ -81,7 +81,6 @@ ContinuityEquationSystem::ContinuityEquationSystem(
     pngEqs_->set_data_map(WALL, "pressure");
     pngEqs_->set_data_map(INFLOW, "pressure");
     pngEqs_->set_data_map(SYMMETRY, "pressure");
-    pngEqs_->set_data_map(OPEN, "pressure_bc");
   }
 }
 
@@ -155,15 +154,8 @@ ContinuityEquationSystem::register_wall_bc_fields(
 void
 ContinuityEquationSystem::register_open_bc_fields(
   stk::mesh::Part& part,
-  const OpenBoundaryConditionOptions& bc)
+  const OpenBoundaryConditionOptions& /*bc*/)
 {
-  // The consistent gradient takes pressure_bc as a static pressure.
-  if (pngEqs_ && bc.useTotalPressure) {
-    throw std::runtime_error(
-      "Continuity " + name() + ": open boundary " + bc.name +
-      " cannot use a total pressure with consistent_mass_matrix_png");
-  }
-
   // Weak implementation (penalty-based); nodal specified pressure.
   pressureBc_ = &realm_.meta().declare_field<double>(stk::topology::NODE_RANK,
                                                      "pressure_bc");

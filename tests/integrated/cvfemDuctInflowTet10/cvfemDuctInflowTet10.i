@@ -99,6 +99,7 @@ realms:
       target_name: surface_2
       open_user_data:
         pressure: 0.0
+        use_total_pressure: yes
         velocity: [0.0, 0.0, 0.0]
 
     - wall_boundary_condition: bc_wall
