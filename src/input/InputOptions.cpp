@@ -331,11 +331,12 @@ MaterialPropertyOptions parse_material_properties(const YAML::Node& node)
 void parse_solution_options(const YAML::Node& node, RealmOptions& realm)
 {
   const std::string where = "solution_options";
-  check_keys(node, where, {"name", "divU_stress_scaling",
+  check_keys(node, where, {"name", "use_fem", "divU_stress_scaling",
                            "temperature_penalty_factor",
                            "velocity_penalty_factor", "open_penalty_factor",
                            "options"});
 
+  realm.useFem = optional(node, "use_fem", realm.useFem, where);
   realm.divUStressScaling =
     optional(node, "divU_stress_scaling", realm.divUStressScaling, where);
 
@@ -863,6 +864,7 @@ void print_options(std::ostream& os, const SimulationOptions& options)
        << (r.consistentMassPressureGradient ? "consistent" : "lumped") << "\n";
     os << "      temperature penalty factor " << r.temperaturePenaltyFactor << "\n";
     os << "      velocity penalty factor " << r.velocityPenaltyFactor << "\n";
+    os << "      algorithms " << (r.useFem ? "Galerkin FEM" : "CVFEM") << "\n";
     os << "      open penalty factor " << r.openPenaltyFactor << "\n";
     os << "      div(u) stress scaling " << r.divUStressScaling << "\n";
     for (const InitialConditionOptions& ic : r.initialConditions) {

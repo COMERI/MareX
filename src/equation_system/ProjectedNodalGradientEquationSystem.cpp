@@ -9,6 +9,8 @@
 
 #include "algorithm/SolverAlgDriver.h"
 #include "gradient/AssembleProjectedNodalGradElemSolverAlg.h"
+#include "gradient/AssembleProjectedNodalGradFemElemAlg.h"
+#include "pressure/AssembleMomentumPressureFemBoundaryAlg.h"
 #include "pressure/AssembleMomentumPressureScsBoundaryAlg.h"
 #include "simulation/Realm.h"
 
@@ -90,8 +92,14 @@ void
 ProjectedNodalGradientEquationSystem::register_interior_algorithm(
   stk::mesh::Part* part)
 {
-  driver_->add_algorithm<AssembleProjectedNodalGradElemSolverAlg>(
-    INTERIOR, part, realm_.coordinates(), nodal_field(scalarName_), *solution_);
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssembleProjectedNodalGradFemElemAlg>(
+      INTERIOR, part, realm_.coordinates(), nodal_field(scalarName_), *solution_);
+  }
+  else {
+    driver_->add_algorithm<AssembleProjectedNodalGradElemSolverAlg>(
+      INTERIOR, part, realm_.coordinates(), nodal_field(scalarName_), *solution_);
+  }
 }
 
 void
@@ -99,9 +107,16 @@ ProjectedNodalGradientEquationSystem::add_boundary_algorithm(
   const AlgorithmType bcType,
   stk::mesh::Part* part)
 {
-  driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
-    bcType, part, realm_.coordinates(),
-    nodal_field(get_name_given_bc(bcType)));
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssembleMomentumPressureFemBoundaryAlg>(
+      bcType, part, realm_.coordinates(),
+      nodal_field(get_name_given_bc(bcType)));
+  }
+  else {
+    driver_->add_algorithm<AssembleMomentumPressureScsBoundaryAlg>(
+      bcType, part, realm_.coordinates(),
+      nodal_field(get_name_given_bc(bcType)));
+  }
 }
 
 void

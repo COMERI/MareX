@@ -2609,7 +2609,8 @@ so the time term must dominate during a start-up (below).
 \subsection{Nonlinear stabilization (NSO)}\label{sec:nso}
 
 The term \texttt{nso\_2nd\_alt} (\texttt{AssembleMomentumNsoElemSolverAlg},
-helper \texttt{momentum\_nso\_ip}) adds, for each velocity component $k$, the
+helpers \texttt{momentum\_nso\_viscosity\_ip} for $\nu_k$ and
+\texttt{momentum\_nso\_ip}) adds, for each velocity component $k$, the
 flux
 \[
 F_k = -\nu_k\,g^{ij}\frac{\partial u_k}{\partial x_j}A_i,\qquad
@@ -2790,6 +2791,214 @@ holds the vertices of \texttt{mesh/1x2x10\_tet10\_0p2\_ss6.exo}, with the same
 six side sets.  With walls on all four sides the developed profile is a
 series, not a quadratic, which makes these meshes a later verification case.
 
+\section{Galerkin Finite Elements}\label{sec:fem}
+
+\texttt{solution\_options: use\_fem: yes} replaces every control-volume algorithm
+of a realm by its Galerkin counterpart.  The equation systems, the order of solves,
+the projection, the pressure stabilization, the boundary data and the penalty
+factors are the same; only what is registered differs.  Tet4 and Tet10.  The
+Courant number still uses the control-volume points.
+
+\subsection{Elements and dispatch}
+
+\begin{center}
+\small
+\begin{tabular}{llll}
+\toprule
+Element & Points & Exact to degree & Mass matrix \\
+\midrule
+\texttt{Tet4FEMElement} & 4 & 2 & lumped or consistent \\
+\texttt{Tet10FEMElement} & 16 & 4 & consistent \\
+\texttt{Tri3FEMElement} & 3 & 2 & \\
+\texttt{Tri6FEMElement} & 7 & 5 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+They are \texttt{Traits::Fem} in \texttt{TopologyTraits.h}, and the algorithms use the
+same topology lists as the control-volume ones.  The algorithms have \texttt{Fem} in
+their names and are in the directories of their control-volume counterparts
+(\texttt{fused}, \texttt{advection}, \texttt{pressure}, \texttt{penalty}, \ldots).
+
+\subsection{Weak forms}
+
+With $w$ the shape function of the row, $\Gamma$ the boundary and
+$m_j = \rho u_j - \tau(\partial p/\partial x_j - G_j p)$,
+\begin{align*}
+&\int_\Omega w \rho \frac{\partial u_i}{\partial t} \,dV
+- \int_\Omega \frac{\partial w}{\partial x_j}(m_j u_i - \tau_{ij}) \,dV
+- \int_\Omega \frac{\partial w}{\partial x_i} p \,dV
++ \oint_\Gamma w F_i \,dS = 0 , \\
+&\frac{1}{\tau}\left[-\int_\Omega \frac{\partial w}{\partial x_j} m_j \,dV
++ \oint_\Gamma w\, m_j n_j \,dS\right] = 0 , \\
+&\int_\Omega w\, G_j p \,dV + \int_\Omega \frac{\partial w}{\partial x_j} p \,dV
+- \oint_\Gamma w\, p\, n_j \,dS = 0 , \\
+&\int_\Omega \frac{\partial w}{\partial x_j} k \frac{\partial T}{\partial x_j} \,dV
+- \int_\Omega w S \,dV + \oint_\Gamma w q \,dS = 0 .
+\end{align*}
+The boundary fluxes $F_i$, $m_j n_j$ and $q$ are those of
+Sections~\ref{sec:heat} to~\ref{sec:lowmach}, evaluated at the Tri6 points: weak
+velocity at walls and inflows, weak temperature, the normal viscous stress at a
+symmetry plane, and at an open boundary the open mass flux, the tangential viscous
+stress and the open pressure.  All are weak; no row is replaced.
+
+The Galerkin momentum terms \texttt{advection\_pstab} and \texttt{nso\_2nd\_alt} add
+\[
+\int_\Omega w\, \tau\left(\frac{\partial p}{\partial x_j} - G_j p\right)
+\frac{\partial u_i}{\partial x_j} \,dV
+\qquad\text{and}\qquad
+\int_\Omega \frac{\partial w}{\partial x_i}\, \nu_k\, g^{ij}
+\frac{\partial u_k}{\partial x_j} \,dV .
+\]
+
+\paragraph{The advection term.}  Advection carries $u_i$ with $m_j$, the flux that
+continuity balances, so a uniform velocity is preserved.  But $m_j$ is not the nodal
+$\rho u_j$:
+\[
+\frac{\partial (m_j u_i)}{\partial x_j} = m_j \frac{\partial u_i}{\partial x_j}
+= \rho u_j \frac{\partial u_i}{\partial x_j}
+- \tau\left(\frac{\partial p}{\partial x_j} - G_j p\right)
+\frac{\partial u_i}{\partial x_j} .
+\]
+\texttt{advection\_pstab} cancels the last term, and momentum is carried by the nodal
+velocity.  It is a volume term, not integrated by parts, so no boundary condition
+changes.  It is a term of its own (\texttt{AssembleMomentumPstabFemElemAlg}): leave it
+out of \texttt{pde\_contributions} to neglect it.  It uses the same current pressure and
+lagged $G_j p$ as $m_j$.
+
+\paragraph{NSO.}  $\nu_k$ is that of Section~\ref{sec:nso}, from the same helper;
+\texttt{AssembleMomentumNsoFemElemAlg} adds the weak form.
+
+\subsection{Lumped mass (Tet4)}
+
+\texttt{lumped\_time\_advection\_diffusion} lumps the time term.  The Tet4 rule has one
+point per node with equal weights, so moving each point to its node
+(\texttt{shifted\_shape\_fcn}) gives the row sums,
+\[
+\int_\Omega w_a \rho \,dV \, \frac{u_{i,a}^{n+1} - u_{i,a}^{n}}{\Delta t} .
+\]
+As in the control-volume kernel, only the shape-function table changes.
+
+Without \texttt{consistent\_mass\_matrix\_png} the Tet4 $G_j p$ is lumped, by the
+control-volume gradient algorithms: on Tet4 the two are the same,
+$\int w \,dV$ being the dual volume and the face integrals over the sub-faces and with
+$w$ cancelling between elements.  At an open boundary, where the face pressure is the
+specified one, they weight it over the face differently.
+
+Tet10 has no lumped mass (its row sums are negative at the vertices): a Galerkin Tet10
+block with either option throws.
+
+\subsection{Algorithms}
+
+The momentum kernel \texttt{AssembleMomentumTimeAdvDiffFemElemAlg} is fused
+(one gather, one loop over the points, one \texttt{sum\_into}) from
+\texttt{momentum\_advection\_fem\_ip}, \texttt{momentum\_diffusion\_fem\_ip} and
+\texttt{momentum\_time\_fem\_ip}.  The mass flux, open mass flux, open pressure and
+open penalty helpers are shared with the control-volume algorithms.  Terms with a
+Galerkin algorithm: \texttt{[lumped\_]time\_advection\_diffusion},
+\texttt{advection\_pstab}, \texttt{nso\_2nd\_alt} and \texttt{pressure} (velocity),
+\texttt{advection} (pressure), \texttt{diffusion} and \texttt{steady\_3d\_thermal}
+(temperature) with a specified wall temperature.
+Anything else throws.
+
+\subsection{Results}
+
+\paragraph{Convergence} (\texttt{femHCMMSConvTet4} and \texttt{Tet10}, the problem and
+meshes of Section~\ref{sec:mms}), finest pair:
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+ & \multicolumn{3}{c}{Order} & $L_2$ error, finest mesh \\
+ & $L_\infty$ & $L_1$ & $L_2$ & (control volume) \\
+\midrule
+Tet4 & 1.89 & 1.98 & 1.98 & $2.38\times10^{-3}$ ($2.17\times10^{-3}$) \\
+Tet10 & 2.81 & 3.62 & 3.50 & $5.22\times10^{-6}$ ($4.11\times10^{-6}$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Duct} (Section~\ref{sec:duct}), Tet10, run to steady state on 4 ranks.  $Re$ is on
+the mean velocity and the full height.  The outlet error is the RMS of $u_z$ against the
+parabola ($Re = 20$) or a boundary-layer solution (200, 2000).  Iterations are those of
+the momentum solve (symmetric Gauss--Seidel, limit 100).
+\begin{center}
+\small
+\begin{tabular}{llllll}
+\toprule
+ & & \multicolumn{2}{c}{Courant 1} & \multicolumn{2}{c}{Courant 2} \\
+$Re$ & Terms & Error & Iterations & Error & Iterations \\
+\midrule
+20 & no extra term & $1.2\times10^{-6}$ & 24 & $1.2\times10^{-6}$ & 35 \\
+20 & \texttt{advection\_pstab} & $1.2\times10^{-6}$ & 24 & $1.2\times10^{-6}$ & 35 \\
+20 & and \texttt{nso\_2nd\_alt} & $1.2\times10^{-3}$ & 22 & & \\
+200 & no extra term & $6.9\times10^{-3}$ & 14 & $7.0\times10^{-3}$ & 23 \\
+200 & \texttt{advection\_pstab} & $6.9\times10^{-3}$ & 14 & $7.0\times10^{-3}$ & 23 \\
+200 & and \texttt{nso\_2nd\_alt} & $1.6\times10^{-2}$ & 13 & $1.6\times10^{-2}$ & 19 \\
+2000 & no extra term & $2.7\times10^{-2}$ & 29 & $3.0\times10^{-2}$ & limit \\
+2000 & \texttt{advection\_pstab} & $2.7\times10^{-2}$ & 29 & $3.0\times10^{-2}$ & limit \\
+2000 & and \texttt{nso\_2nd\_alt} & $1.3\times10^{-1}$ & 24 & $1.3\times10^{-1}$ & limit \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \texttt{advection\_pstab} changes these results in the third digit at most.
+\item A Courant number of 1 gives the same answer and keeps the momentum solve
+  convergent.  At $Re = 200$ it costs 140 s against 80 s; at $Re = 2000$ it is the
+  cheaper one (173 s against 209 s), since at 2 most solves stop at the limit.
+\item No case needs the NSO to be stable, and it raises the outlet error in every one.
+\item The control-volume Tet10 scheme at Courant 1 is stable at $Re = 20$ (error
+  $1.7\times10^{-4}$), fails at $Re = 200$ with and without the NSO, and at
+  $Re = 2000$ needs it (error $1.5\times10^{-1}$).
+\end{itemize}
+With Tet4, lumped mass and lumped $Gp$ at Courant 1, the outlet errors are
+$1.0\times10^{-2}$, $1.3\times10^{-2}$ and $5.3\times10^{-2}$ at $Re = 20$, 200 and 2000,
+against $1.1\times10^{-2}$, $1.4\times10^{-2}$ and $5.4\times10^{-2}$ for the control-volume
+scheme, in about the same time.  \texttt{femDuctInflowTet4} and \texttt{Tet10} are the
+$Re = 200$ cases at Courant 2, and \texttt{femDuctInflowHighReTet10} is $Re = 2000$ at
+Courant 1 with the NSO.
+
+\paragraph{Cylinder in a channel}, $Re = 20$, fixed time step, 10 ranks, run to steady
+state.  The published values are 2.938 for the pressure difference and 0.2065 for the
+recirculation length (in channel heights).
+\begin{center}
+\small
+\begin{tabular}{llllllll}
+\toprule
+Mesh & Scheme & Courant & Pressure & Recirculation & Iterations & Steps & Time \\
+\midrule
+Tet10, coarse & finite element & 1 & 2.885 & 0.2052 & 12 & 368 & 17 s \\
+ & and NSO & 0.9 & 2.981 & 0.1732 & 11 & 351 & 17 s \\
+ & control volume & & fails & & & & \\
+ & and NSO & 0.9 & 2.967 & 0.1720 & 9 & 545 & 38 s \\
+Tet10, medium & finite element & 2 & 2.914 & 0.2065 & 88 & 296 & 247 s \\
+ & finite element & 1 & 2.914 & 0.2065 & 22 & 700 & 253 s \\
+ & and NSO & 1 & 2.936 & 0.2019 & 20 & 695 & 264 s \\
+ & control volume & 1 & 2.916 & 0.2068 & 11 & 663 & 280 s \\
+Tet10, fine & finite element & 0.26 & 2.930 & 0.2063 & 34 & 4808 & 3.8 h \\
+Tet4, medium & finite element & 1 & 2.817 & 0.2016 & 5 & 363 & 7 s \\
+ & control volume & 1 & 2.813 & 0.2018 & 5 & 364 & 6 s \\
+Tet4, fine & finite element & 1 & 2.869 & 0.2048 & 6 & 658 & 72 s \\
+ & control volume & 1 & 2.868 & 0.2049 & 6 & 658 & 67 s \\
+\bottomrule
+\end{tabular}
+\end{center}
+The finite element rows include \texttt{advection\_pstab}; without it the pressure
+difference and recirculation length agree to four digits.  On the medium Tet10 mesh
+halving the time step takes a quarter of the iterations, so the total time is unchanged.
+At Courant 1 momentum assembly takes 66 s against 158 s for the control-volume scheme and
+the solve 99 s against 46 s.  With the NSO the medium-mesh pressure difference is nearer
+the published value, but the recirculation length is further from it: the term shortens the wake.
+
+On the fine Tet10 mesh (184,704 elements, 278,428 nodes) a Courant number of 1 is not
+small enough: most momentum solves reach the 100-iteration limit in the first 20 steps, for
+the finite element and the control-volume scheme alike.  At 0.26 every solve converges.
+The cause is not known.  The pressure difference is 1.8\%, 0.8\% and 0.3\% below the
+published value on the three Tet10 meshes.
+
+\paragraph{Scratch per thread} of the fused momentum kernel: 686 doubles (5.5 KB)
+against 1,710 (13.7 KB), most of the latter the area vectors of 36 interfaces at 10
+points.  The element matrix (7.2 KB) and the sparse matrix are the same.
+
 \section{Application}\label{sec:app}
 
 \subsection{Running}
@@ -2965,6 +3174,7 @@ to a list of one value per component, e.g.\ \texttt{velocity: [0, 0, 0]})
 parts), \texttt{specifications}: list of \texttt{name}, \texttt{type}
 (\texttt{constant} only), \texttt{value} \\
 \texttt{solution\_options} & \texttt{name},
+\texttt{use\_fem} (\texttt{no}; Section~\ref{sec:fem}),
 \texttt{divU\_stress\_scaling} (0; Section~\ref{sec:momentum}),
 \texttt{temperature\_penalty\_factor} (4; Section~\ref{sec:heat}),
 \texttt{velocity\_penalty\_factor} (4; Section~\ref{sec:weakvelocity}) and
@@ -3753,6 +3963,11 @@ symmetric GS, \texttt{reuse}; & 4, $10^{-10}$ \\
 \quad\texttt{Tet10} & \quad\texttt{diffusion}, \texttt{pressure} & MueLu, \texttt{keep} & \\
 \texttt{cvfemDuctInflowHigh-} & the same and & the same & 4, $10^{-10}$ \\
 \quad\texttt{ReTet10} & \quad\texttt{nso\_2nd\_alt} & & \\
+\texttt{femDuctInflowTet4}, & \texttt{[lumped\_]time\_advection\_} & the same & 4, $10^{-10}$ \\
+\quad\texttt{Tet10} & \quad\texttt{diffusion}, \texttt{advection\_pstab}, & & \\
+ & \quad\texttt{pressure}, \texttt{use\_fem} & & \\
+\texttt{femDuctInflowHigh-} & the same and & the same & 4, $10^{-10}$ \\
+\quad\texttt{ReTet10} & \quad\texttt{nso\_2nd\_alt} & & \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -3760,7 +3975,7 @@ The duct tests (Section~\ref{sec:duct}) run 30 steps, while the norm is well
 above the tolerance.  Their solvers depend on the partition (the Tet4 norm
 differs by $1.3\times10^{-10}$ between 1 and 2 ranks), so they run on one
 rank count.  They are the tests of the symmetry condition and of Tet10 flow.
-Both Tet10 ducts use the consistent-mass $G p$ (Jacobi, \texttt{keep}) and
+The Tet10 ducts use the consistent-mass $G p$ (Jacobi, \texttt{keep}) and
 \texttt{time\_advection\_diffusion}, since Tet10 has no lumped mass.
 \texttt{cvfemDuctInflowHighReTet10} has a hundredth of the viscosity
 ($Re_\tau = 55$) and runs 15 steps with the default penalty factors;
@@ -3778,7 +3993,8 @@ $4.0\times10^{-8}$ of the exact steady solution, as in the unit test.
 
 The convergence tests \texttt{cvfemHCMMSConvTet4} and
 \texttt{cvfemHCMMSConvTet10} are described in
-Section~\ref{sec:mms}.
+Section~\ref{sec:mms}, \texttt{femHCMMSConvTet4} and \texttt{Tet10} in
+Section~\ref{sec:fem}.
 
 \subsection{Exact-solution tests on one mesh}
 

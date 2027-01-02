@@ -12,10 +12,13 @@
 #include "boundary_data/ConstantBoundaryData.h"
 #include "boundary_data/UserFunctionBoundaryData.h"
 #include "diffusion/AssembleConvectionScsWallAlg.h"
+#include "diffusion/AssembleDiffusionFemElemAlg.h"
 #include "diffusion/AssembleDiffusionScsElemAlg.h"
-#include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "fused/AssembleHeatCondTimeDiffElemAlg.h"
+#include "penalty/AssembleDiffusionFemPenaltyWallAlg.h"
+#include "penalty/AssembleDiffusionScsPenaltyWallAlg.h"
 #include "simulation/Realm.h"
+#include "source/AssembleSteadyThermal3dSrcFemElemAlg.h"
 #include "source/AssembleSteadyThermal3dSrcScvElemAlg.h"
 #include "time/AssembleHeatCondTimeScvElemAlg.h"
 
@@ -36,6 +39,16 @@ HeatCondEquationSystem::HeatCondEquationSystem(
       "HeatConduction " + name() + ": pde_contributions needs temperature");
   }
   terms_ = it->second;
+
+  if (realm_.options().useFem) {
+    for (const std::string& term : terms_) {
+      if (term != "diffusion" && term != "steady_3d_thermal") {
+        throw std::runtime_error(
+          "HeatConduction " + name()
+          + ": no Galerkin FEM algorithm for term " + term);
+      }
+    }
+  }
 
   // The fused lumped_time_diffusion counts as both a time and a diffusion term.
   int numTimeTerms = 0;
@@ -129,8 +142,14 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 {
   for (const std::string& term : terms_) {
     if (term == "diffusion") {
-      driver_->add_algorithm<AssembleDiffusionScsElemAlg>(
-        INTERIOR, part, realm_.coordinates(), *temperature_, *conductivity_);
+      if (realm_.options().useFem) {
+        driver_->add_algorithm<AssembleDiffusionFemElemAlg>(
+          INTERIOR, part, realm_.coordinates(), *temperature_, *conductivity_);
+      }
+      else {
+        driver_->add_algorithm<AssembleDiffusionScsElemAlg>(
+          INTERIOR, part, realm_.coordinates(), *temperature_, *conductivity_);
+      }
     }
     else if (term == "time" || term == "lumped_time") {
       driver_->add_algorithm<AssembleHeatCondTimeScvElemAlg>(
@@ -143,8 +162,14 @@ HeatCondEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
         *conductivity_, *temperature_, realm_.time_state(), true);
     }
     else if (term == "steady_3d_thermal") {
-      driver_->add_algorithm<AssembleSteadyThermal3dSrcScvElemAlg>(
-        INTERIOR, part, realm_.coordinates());
+      if (realm_.options().useFem) {
+        driver_->add_algorithm<AssembleSteadyThermal3dSrcFemElemAlg>(
+          INTERIOR, part, realm_.coordinates());
+      }
+      else {
+        driver_->add_algorithm<AssembleSteadyThermal3dSrcScvElemAlg>(
+          INTERIOR, part, realm_.coordinates());
+      }
     }
   }
 }
@@ -168,11 +193,23 @@ HeatCondEquationSystem::register_wall_bc(
         *temperatureBc_, *part, bc.userData.at("temperature")));
     }
 
-    driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
-      WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
-      *conductivity_, realm_.options().temperaturePenaltyFactor);
+    if (realm_.options().useFem) {
+      driver_->add_algorithm<AssembleDiffusionFemPenaltyWallAlg>(
+        WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
+        *conductivity_, realm_.options().temperaturePenaltyFactor);
+    }
+    else {
+      driver_->add_algorithm<AssembleDiffusionScsPenaltyWallAlg>(
+        WALL, part, realm_.coordinates(), *temperature_, *temperatureBc_,
+        *conductivity_, realm_.options().temperaturePenaltyFactor);
+    }
   }
   else if (bc.type == "convection") {
+    if (realm_.options().useFem) {
+      throw std::runtime_error(
+        "HeatConduction " + name() + ": no Galerkin FEM algorithm for convection");
+    }
+
     // h*(T-Tref) contribution; h and Tref set by populate_boundary_data.
     add_boundary_data(std::make_unique<ConstantBoundaryData>(
       *heatTransferCoeff_, *part, bc.userData.at("heat_transfer_coefficient")));

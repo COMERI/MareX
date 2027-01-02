@@ -14,38 +14,30 @@
 
 namespace mare{
 
-// Nonlinear stabilization operator of momentum at one SCS ip, added to the
-// element lhs and rhs (row node i, component a at i spatialDim + a) of each
-// interface the ip serves:
-//   F_k = -nu_k gUpper_ij du_k/dx_j A_i,
+// Viscosity nu_k of the nonlinear stabilization operator at one ip, and gUpper:
 //   nu_k = min(0.1 sqrt(rho u_i gLower_ij rho u_j),
 //              |R_k| / sqrt(du_k/dx_i gUpper_ij du_k/dx_j)),
 //   R_k = d(rho u_j u_k)/dx_j - u_k d(rho u_j)/dx_j - rho u_j du_k/dx_j.
 // R_k is zero for the exact fields and, from interpolated products, the
-// unresolved part of the advection. It needs first derivatives only. nu_k is
-// held fixed in the lhs.
-template <typename Element, typename ShapeFcnView, typename DndxView,
-          typename AreaVecView>
+// unresolved part of the advection. It needs first derivatives only.
+template <typename Element, typename ShapeFcnView, typename DndxView>
 KOKKOS_INLINE_FUNCTION
-void momentum_nso_ip(
+void momentum_nso_viscosity_ip(
   const int ip,
   const ShapeFcnView& shapeFcn,
   const DndxView& dndx,
-  const AreaVecView& areaVec,
   const double* nodalDensity,
   const double* nodalVelocity,
-  double* lhs,
-  double* rhs)
+  double nu[3],
+  double gUpper[3][3])
 {
   constexpr int nodesPerElement = Element::nodesPerElement;
   constexpr int nDim = Element::spatialDim;
-  constexpr int numRows = nodesPerElement * nDim;
 
   // Fraction of the first-order upwind viscosity that bounds nu.
   constexpr double upwindFactor = 0.1;
   constexpr double small = 1.0e-16;
 
-  double gUpper[3][3];
   double gLower[3][3];
   metric_tensor<Element>(ip, dndx, gUpper, gLower);
 
@@ -82,7 +74,6 @@ void momentum_nso_ip(
   }
   const double nuUpwind = upwindFactor * Kokkos::sqrt(upwind);
 
-  double nu[nDim];
   for (int k = 0; k < nDim; ++k) {
     double residual = divRhoUu[k] - u[k] * divRhoU;
     double gradSquared = 0.0;
@@ -95,6 +86,34 @@ void momentum_nso_ip(
     nu[k] = Kokkos::fmin(
       nuUpwind, Kokkos::fabs(residual) / Kokkos::sqrt(gradSquared + small));
   }
+}
+
+// Nonlinear stabilization operator of momentum at one SCS ip, added to the
+// element lhs and rhs (row node i, component a at i spatialDim + a) of each
+// interface the ip serves:
+//   F_k = -nu_k gUpper_ij du_k/dx_j A_i,
+// with nu_k of momentum_nso_viscosity_ip, held fixed in the lhs.
+template <typename Element, typename ShapeFcnView, typename DndxView,
+          typename AreaVecView>
+KOKKOS_INLINE_FUNCTION
+void momentum_nso_ip(
+  const int ip,
+  const ShapeFcnView& shapeFcn,
+  const DndxView& dndx,
+  const AreaVecView& areaVec,
+  const double* nodalDensity,
+  const double* nodalVelocity,
+  double* lhs,
+  double* rhs)
+{
+  constexpr int nodesPerElement = Element::nodesPerElement;
+  constexpr int nDim = Element::spatialDim;
+  constexpr int numRows = nodesPerElement * nDim;
+
+  double nu[nDim];
+  double gUpper[3][3];
+  momentum_nso_viscosity_ip<Element>(
+    ip, shapeFcn, dndx, nodalDensity, nodalVelocity, nu, gUpper);
 
   for (int s = 0; s < Element::numIpInterfaces; ++s) {
 

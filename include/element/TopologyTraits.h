@@ -9,6 +9,10 @@
 #define TOPOLOGY_TRAITS_H
 
 #include "element/CVFEMElementTraits.h"
+#include "element/Tet10FEMElement.h"
+#include "element/Tet4FEMElement.h"
+#include "element/Tri3FEMElement.h"
+#include "element/Tri6FEMElement.h"
 
 #include <stk_topology/topology.hpp>
 
@@ -18,7 +22,8 @@
 // The element classes of each supported topology, and the lists of supported
 // element topologies, face topologies and face:element pairs (the only place
 // they are listed). An algorithm templated on traits picks the class it needs
-// (Scs or Scv); algorithm/TopologyDispatch.h expands the lists.
+// (Scs or Scv, or Fem for the Galerkin algorithms); algorithm/TopologyDispatch.h
+// expands the lists.
 
 namespace mare{
 
@@ -27,6 +32,7 @@ struct Tet4Traits
   static constexpr stk::topology::topology_t topo = stk::topology::TET_4;
   using Scs = cvfem::Tet4SCSElement;
   using Scv = cvfem::Tet4SCVElement;
+  using Fem = fem::Tet4FEMElement;
 };
 
 struct Tet10Traits
@@ -34,18 +40,21 @@ struct Tet10Traits
   static constexpr stk::topology::topology_t topo = stk::topology::TET_10;
   using Scs = cvfem::Tet10SCSElement;
   using Scv = cvfem::Tet10SCVElement;
+  using Fem = fem::Tet10FEMElement;
 };
 
 struct Tri3Traits
 {
   static constexpr stk::topology::topology_t topo = stk::topology::TRI_3;
   using Scs = cvfem::Tri3SCSElement;
+  using Fem = fem::Tri3FEMElement;
 };
 
 struct Tri6Traits
 {
   static constexpr stk::topology::topology_t topo = stk::topology::TRI_6;
   using Scs = cvfem::Tri6SCSElement;
+  using Fem = fem::Tri6FEMElement;
 };
 
 // A face:element pair of traits.

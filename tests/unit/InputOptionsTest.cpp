@@ -254,6 +254,10 @@ main()
           withSolutionOption("      temperature_penalty_factor: 2.0\n"))
           .realms[0].temperaturePenaltyFactor == 2.0,
         "temperature_penalty_factor");
+  check(!withTerms.realms[0].useFem
+          && mare::parse_input_string(withSolutionOption("      use_fem: yes\n"))
+               .realms[0].useFem,
+        "use_fem");
   check_rejected(withSolutionOption("      temperature_penalty_factor: 0.0\n"),
                  "temperature_penalty_factor must be positive");
   check_rejected(withSolutionOption("      open_penalty_factor: 0.0\n"),

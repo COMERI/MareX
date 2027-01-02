@@ -10,14 +10,17 @@
 #include "algorithm/AlgorithmType.h"
 #include "algorithm/SolverAlgDriver.h"
 #include "boundary_data/ConstantBoundaryData.h"
+#include "continuity/AssembleContinuityFemElemAlg.h"
+#include "continuity/AssembleContinuityFemInflowAlg.h"
 #include "continuity/AssembleContinuityScsElemAlg.h"
 #include "continuity/AssembleContinuityScsInflowAlg.h"
 #include "equation_system/ProjectedNodalGradientEquationSystem.h"
-#include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "gradient/ComputeNodalGradPressureScsOpenAlg.h"
 #include "gradient/ComputeNodalGradScalarDriver.h"
 #include "gradient/ComputeNodalGradScalarScsBoundaryAlg.h"
 #include "gradient/ComputeNodalGradScalarScsElemAlg.h"
+#include "penalty/AssembleContinuityFemOpenAlg.h"
+#include "penalty/AssembleContinuityScsOpenAlg.h"
 #include "simulation/Realm.h"
 
 #include <Kokkos_Core.hpp>
@@ -177,14 +180,29 @@ ContinuityEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 {
   for (const std::string& term : terms_) {
     if (term == "advection") {
-      driver_->add_algorithm<AssembleContinuityScsElemAlg>(
-        INTERIOR, part, realm_.coordinates(), realm_field(realm_, "density"),
-        realm_field(realm_, "velocity"), *pressure_, *dpdx_,
-        realm_.time_state());
+      if (realm_.options().useFem) {
+        driver_->add_algorithm<AssembleContinuityFemElemAlg>(
+          INTERIOR, part, realm_.coordinates(), realm_field(realm_, "density"),
+          realm_field(realm_, "velocity"), *pressure_, *dpdx_,
+          realm_.time_state());
+      }
+      else {
+        driver_->add_algorithm<AssembleContinuityScsElemAlg>(
+          INTERIOR, part, realm_.coordinates(), realm_field(realm_, "density"),
+          realm_field(realm_, "velocity"), *pressure_, *dpdx_,
+          realm_.time_state());
+      }
     }
   }
 
-  // Projected nodal gradient; interior SCS contribution.
+  if (realm_.options().useFem && !pngEqs_ && part->topology() == stk::topology::TET_10) {
+    throw std::runtime_error(
+      "Continuity " + name()
+      + ": a Galerkin Tet10 block needs consistent_mass_matrix_png for pressure");
+  }
+
+  // Projected nodal gradient; interior SCS contribution. Lumped, the Tet4
+  // control-volume and Galerkin gradients are the same.
   if (pngEqs_) {
     pngEqs_->register_interior_algorithm(part);
   }
@@ -205,9 +223,16 @@ ContinuityEquationSystem::register_wall_bc(
   const WallBoundaryConditionOptions& bc)
 {
   // Mass flow through the wall (blowing), set by momentum's boundary data.
-  driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
-    WALL, part, realm_.coordinates(), realm_field(realm_, "density"),
-    realm_field(realm_, "velocity_bc_blowing"), realm_.time_state());
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssembleContinuityFemInflowAlg>(
+      WALL, part, realm_.coordinates(), realm_field(realm_, "density"),
+      realm_field(realm_, "velocity_bc_blowing"), realm_.time_state());
+  }
+  else {
+    driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
+      WALL, part, realm_.coordinates(), realm_field(realm_, "density"),
+      realm_field(realm_, "velocity_bc_blowing"), realm_.time_state());
+  }
 
   // Gradient closure with the pressure itself.
   if (pngEqs_) {
@@ -235,10 +260,18 @@ ContinuityEquationSystem::register_open_bc(
   stk::mesh::Field<double>& velocity = realm_field(realm_, "velocity");
 
   // Weak implementation (penalty-based) of the open pressure.
-  driver_->add_algorithm<AssembleContinuityScsOpenAlg>(
-    OPEN, part, realm_.coordinates(), density, velocity, *pressure_,
-    *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_state(),
-    realm_.options().openPenaltyFactor);
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssembleContinuityFemOpenAlg>(
+      OPEN, part, realm_.coordinates(), density, velocity, *pressure_,
+      *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_state(),
+      realm_.options().openPenaltyFactor);
+  }
+  else {
+    driver_->add_algorithm<AssembleContinuityScsOpenAlg>(
+      OPEN, part, realm_.coordinates(), density, velocity, *pressure_,
+      *pressureBc_, *totalPressureFactor_, *dpdx_, realm_.time_state(),
+      realm_.options().openPenaltyFactor);
+  }
 
   // Gradient closure with the open pressure.
   if (pngEqs_) {
@@ -257,9 +290,16 @@ ContinuityEquationSystem::register_inflow_bc(
   const InflowBoundaryConditionOptions& bc)
 {
   // Mass flow of the specified velocity, set by momentum's boundary data.
-  driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
-    INFLOW, part, realm_.coordinates(), realm_field(realm_, "density"),
-    realm_field(realm_, "velocity_bc_mass"), realm_.time_state());
+  if (realm_.options().useFem) {
+    driver_->add_algorithm<AssembleContinuityFemInflowAlg>(
+      INFLOW, part, realm_.coordinates(), realm_field(realm_, "density"),
+      realm_field(realm_, "velocity_bc_mass"), realm_.time_state());
+  }
+  else {
+    driver_->add_algorithm<AssembleContinuityScsInflowAlg>(
+      INFLOW, part, realm_.coordinates(), realm_field(realm_, "density"),
+      realm_field(realm_, "velocity_bc_mass"), realm_.time_state());
+  }
 
   // Gradient closure with the pressure itself.
   if (pngEqs_) {
